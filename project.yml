@@ -1,0 +1,57 @@
+name: ETShowreel
+options:
+  bundleIdPrefix: com.daisukemajima
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+packages:
+  executorch:
+    url: https://github.com/pytorch/executorch.git
+    branch: swiftpm-1.4.0
+
+targets:
+  ETShowreel:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: ETShowreel
+        UILaunchScreen: {}
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSCameraUsageDescription: The reel runs models on the live camera.
+        NSPhotoLibraryAddUsageDescription: Saves the recorded reel.
+        UIStatusBarHidden: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.daisukemajima.etshowreel
+        DEVELOPMENT_TEAM: MFN25KNUGJ
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.9"
+        # Kernels and backends register themselves from static initializers in object
+        # files nothing references, and the linker drops those. Without this, Module.load()
+        # fails with Code=32 "Resource not found" even though the .pte is right there.
+        OTHER_LDFLAGS: "$(inherited) -all_load"
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - package: executorch
+        product: executorch
+      - package: executorch
+        product: backend_coreml
+      - package: executorch
+        product: backend_xnnpack
+      - package: executorch
+        product: kernels_optimized
+      - package: executorch
+        product: kernels_quantized
+      - package: executorch
+        product: kernels_llm
+      - package: executorch
+        product: kernels_torchao
+      - package: executorch
+        product: executorch_llm

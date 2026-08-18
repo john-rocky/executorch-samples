@@ -1,0 +1,139 @@
+import SwiftUI
+
+@main
+struct ETShowreelApp: App {
+  var body: some Scene {
+    WindowGroup { ReelView() }
+  }
+}
+
+/// A full-screen reel: one model at a time, filling the frame, advancing on its own.
+///
+/// Vision acts show the model's output over the source frame; text acts take the screen over and
+/// stream tokens with the same footage dimmed behind them. Every act carries its own measured
+/// latency, so a recording of the app is its own evidence.
+///
+/// The layout puts the millisecond figure above everything else in the type hierarchy, because on
+/// this path it is the whole argument: the same graphs that take hundreds of milliseconds on a
+/// phone CPU land in single or low double digits on the Neural Engine.
+struct ReelView: View {
+  @StateObject private var engine = Engine()
+  @StateObject private var capture = Capture()
+
+  private static let accent = Color(red: 0.44, green: 0.93, blue: 0.72)
+
+  var body: some View {
+    ZStack {
+      Color.black.ignoresSafeArea()
+      output
+      if engine.showsText { transcript }
+      chrome
+    }
+    .statusBar(hidden: true)
+    .persistentSystemOverlays(.hidden)
+    .onAppear {
+      RuntimeLog.shared.install()
+      UIApplication.shared.isIdleTimerDisabled = true
+      engine.start()
+      capture.start()
+    }
+    // Two taps stop the recording and leave the file in Documents, so a run can be captured
+    // without a cable and pulled off afterwards.
+    .onTapGesture(count: 2) { capture.stop() }
+  }
+
+  // MARK: - Layers
+
+  private var output: some View {
+    GeometryReader { geo in
+      if let image = engine.outputImage {
+        Image(uiImage: image)
+          .resizable()
+          .scaledToFill()
+          .frame(width: geo.size.width, height: geo.size.height)
+          .clipped()
+          // A cut between acts should read as a cut, not as a frame that quietly changed meaning.
+          .transition(.opacity)
+          .id(engine.index)
+      }
+    }
+    .ignoresSafeArea()
+    .animation(.easeInOut(duration: 0.28), value: engine.index)
+  }
+
+  private var transcript: some View {
+    ZStack {
+      LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0.92)],
+                     startPoint: .top, endPoint: .bottom)
+        .ignoresSafeArea()
+      VStack {
+        Spacer()
+        (Text(engine.body) + Text(engine.isGenerating ? "▌" : ""))
+          .font(.system(size: 27, weight: .regular))
+          .foregroundColor(.white)
+          .lineSpacing(7)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 26)
+        Spacer().frame(height: 30)
+      }
+    }
+    .transition(.opacity)
+  }
+
+  private var chrome: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 10) {
+        Text(engine.backend.uppercased())
+          .font(.system(size: 12, weight: .heavy))
+          .tracking(1.1)
+          .foregroundColor(.black)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 5)
+          .background(Self.accent, in: Capsule())
+        Spacer()
+        // One dot per act, so a viewer knows how many models this is and where they are in them.
+        HStack(spacing: 6) {
+          ForEach(0..<engine.actCount, id: \.self) { i in
+            Circle()
+              .fill(i == engine.index ? Self.accent : Color.white.opacity(0.3))
+              .frame(width: i == engine.index ? 9 : 6, height: i == engine.index ? 9 : 6)
+          }
+        }
+      }
+      .padding(.horizontal, 20)
+      .padding(.top, 14)
+      .animation(.easeInOut(duration: 0.2), value: engine.index)
+
+      Spacer()
+
+      VStack(alignment: .leading, spacing: 3) {
+        Text(engine.title)
+          .font(.system(size: 31, weight: .bold))
+          .foregroundColor(.white)
+        Text(engine.subtitle)
+          .font(.system(size: 15, weight: .medium))
+          .foregroundColor(Color(white: 0.72))
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+          if !engine.headline.isEmpty {
+            Text(engine.headline)
+              .font(.system(size: 46, weight: .heavy, design: .rounded))
+              .monospacedDigit()
+              .foregroundColor(Self.accent)
+          }
+          Text(engine.detail)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundColor(Color(white: 0.88))
+        }
+        .padding(.top, 4)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 22)
+      .padding(.top, 18)
+      .padding(.bottom, 30)
+      .background(
+        LinearGradient(colors: [.black.opacity(0), .black.opacity(0.82), .black.opacity(0.92)],
+                       startPoint: .top, endPoint: .bottom))
+    }
+    .ignoresSafeArea(edges: .bottom)
+  }
+}
