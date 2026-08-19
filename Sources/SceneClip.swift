@@ -16,6 +16,8 @@ final class SceneClip {
   private var reader: AVAssetReader?
   private var output: AVAssetReaderTrackOutput?
   private var segmentStart: Double = 0
+  /// The act-relative second the last returned frame answered to, so a wrap can be spotted.
+  private var lastTarget: Double = 0
 
   init?(url: URL) {
     let asset = AVURLAsset(url: url)
@@ -32,6 +34,7 @@ final class SceneClip {
   /// Points the reader at `seconds` into the clip and starts reading from there.
   func seek(toSeconds seconds: Double) {
     segmentStart = seconds.truncatingRemainder(dividingBy: duration)
+    lastTarget = 0
     openReader(at: segmentStart)
   }
 
@@ -44,6 +47,11 @@ final class SceneClip {
   /// run would also play the scene in slow motion, and the two would drift apart.
   func frame(atActTime elapsed: Double) -> CVPixelBuffer? {
     let target = elapsed.truncatingRemainder(dividingBy: max(duration - segmentStart, 0.001))
+    // An act that outlasts the footage left after its offset starts the tail over. Doing it on the
+    // wrapped target rather than on the reader running dry keeps the moment it happens a property
+    // of the clock, so both runs wrap at the same act-relative second.
+    if target < lastTarget { openReader(at: segmentStart) }
+    lastTarget = target
     var latest: CVPixelBuffer?
     var guardRail = 0
     while guardRail < 120 {
