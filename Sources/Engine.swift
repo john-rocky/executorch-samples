@@ -5,7 +5,7 @@ import ExecuTorch
 import UIKit
 
 /// How long a vision act holds the screen. Text acts run until the model stops.
-private let visionSeconds: Double = 7
+private let visionSeconds: Double = 9
 
 /// A text act that never finishes still has to hand the screen back.
 private let textTimeoutSeconds: Double = 45
@@ -30,7 +30,18 @@ final class Engine: ObservableObject {
 
   var actCount: Int { acts.count }
 
-  private let acts: [Act] = [Detect(), Segment(), Depth(), Versus(), Chat(), Listen()]
+  /// Every act is the same model on both engines. The reel exists to make one point, so it makes
+  /// it four times rather than once among five other things.
+  private let acts: [Act] = [Depth(), Matte(), Segment(), Detect()]
+
+  /// Which build every vision act loads this run. Writing `cpu` into `Documents/engine.txt` makes
+  /// the same reel run on XNNPACK instead, so the two recordings differ in one thing only.
+  private lazy var useCPU: Bool = {
+    let path = documents.appendingPathComponent("engine.txt")
+    let choice = (try? String(contentsOf: path, encoding: .utf8))?
+      .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return choice == "cpu" || choice == "xnnpack"
+  }()
   private let queue = DispatchQueue(label: "reel.inference", qos: .userInitiated)
   private let documents = FileManager.default.urls(for: .documentDirectory,
                                                    in: .userDomainMask)[0]
@@ -94,7 +105,9 @@ final class Engine: ObservableObject {
     let isText = current is TextAct
     title = current.title
     subtitle = current.subtitle
-    backend = current.backend
+    backend = current is VisionAct
+        ? (useCPU ? "XNNPACK · CPU" : "Core ML · Neural Engine")
+        : current.backend
     headline = ""
     detail = isText ? "" : "starting…"
     showsText = isText
@@ -127,13 +140,14 @@ final class Engine: ObservableObject {
   private func swapModel(to current: Act) {
     module = nil
     processor = nil
-    (acts.compactMap { $0 as? Versus }).forEach { if $0 !== current { $0.release() } }
     guard let vision = current as? VisionAct else { return }
-    let path = documents.appendingPathComponent(vision.file).path
+    let wanted = useCPU ? (vision.cpuFile ?? vision.file) : vision.file
+    vision.backend = useCPU ? "XNNPACK · CPU" : "Core ML · Neural Engine"
+    let path = documents.appendingPathComponent(wanted).path
     guard FileManager.default.fileExists(atPath: path) else {
       DispatchQueue.main.async { [weak self] in
         guard let self, self.act === current else { return }
-        self.detail = "\(vision.file) not on the device"
+        self.detail = "\(wanted) not on the device"
       }
       return
     }
@@ -141,7 +155,7 @@ final class Engine: ObservableObject {
     do {
       try loaded.load()
     } catch {
-      reelLog("%@ failed to load: %@", vision.file, String(describing: error))
+      reelLog("%@ failed to load: %@", wanted, String(describing: error))
       return
     }
     module = loaded
@@ -166,7 +180,8 @@ final class Engine: ObservableObject {
   private func playClip() {
     let started = CFAbsoluteTimeGetCurrent()
     autoreleasepool {
-      if let clip, let buffer = clip.next() {
+      let elapsed = CFAbsoluteTimeGetCurrent() - actStartedAt
+      if let clip, let buffer = clip.frame(atActTime: elapsed) {
         consumeOnQueue(buffer)
       }
     }
@@ -208,10 +223,6 @@ final class Engine: ObservableObject {
       let ms = (CFAbsoluteTimeGetCurrent() - start) * 1000
       // The comparison act runs the same input through the CPU build straight afterwards, so both
       // numbers on screen come from the same frame rather than from two different moments.
-      if let versus = vision as? Versus {
-        versus.noteNeural(ms: ms)
-        versus.measureCPU(input: input)
-      }
       let phase = min(1, (CFAbsoluteTimeGetCurrent() - actStartedAt) / visionSeconds)
       guard let frame = vision.render(outputs: outputs, source: source, phase: phase) else {
         return

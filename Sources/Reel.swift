@@ -39,16 +39,22 @@ protocol Act: AnyObject {
 class VisionAct: Act {
   let title: String
   let subtitle: String
+  /// The Core ML build.
   let file: String
+  /// The XNNPACK build of the very same model, if there is one. A run uses one or the other, never
+  /// both: the comparison is made by recording the reel twice and laying the two side by side,
+  /// which keeps each run full screen.
+  let cpuFile: String?
   let sceneOffsetSeconds: Double
   let config: ImageProcessorConfig
-  let backend = "Core ML · Neural Engine"
+  var backend = "Core ML · Neural Engine"
 
-  init(title: String, subtitle: String, file: String, sceneOffsetSeconds: Double,
-       config: ImageProcessorConfig) {
+  init(title: String, subtitle: String, file: String, cpuFile: String? = nil,
+       sceneOffsetSeconds: Double, config: ImageProcessorConfig) {
     self.title = title
     self.subtitle = subtitle
     self.file = file
+    self.cpuFile = cpuFile
     self.sceneOffsetSeconds = sceneOffsetSeconds
     self.config = config
   }
@@ -71,6 +77,7 @@ final class Detect: VisionAct {
       title: "Object detection",
       subtitle: "YOLOX-s · COCO",
       file: "yolox_s_coreml_all.pte",
+      cpuFile: "yolox_s_xnnpack_fp32.pte",
       sceneOffsetSeconds: 0,
       // YOLOX v0.3+ takes raw 0-255 pixels with no normalization at all. Feeding it the usual
       // 0-1 or ImageNet input does not fail, it just detects almost nothing.
@@ -234,6 +241,7 @@ final class Segment: VisionAct {
       title: "Semantic segmentation",
       subtitle: "PIDNet-S · Cityscapes",
       file: "pidnet_s_cityscapes_coreml_all.pte",
+      cpuFile: "pidnet_s_cityscapes_xnnpack_fp32.pte",
       sceneOffsetSeconds: 4,
       config: ImageProcessorConfig(targetWidth: Self.side, targetHeight: Self.side, resizeMode: .stretch,
                                    normalization: .imagenet()))
@@ -288,6 +296,7 @@ final class Depth: VisionAct {
       title: "Monocular depth",
       subtitle: "Depth Anything V2-S",
       file: "depth_anything_v2_small_coreml_all.pte",
+      cpuFile: "depth_anything_v2_small_xnnpack_fp32.pte",
       sceneOffsetSeconds: 8,
       config: ImageProcessorConfig(targetWidth: Self.side, targetHeight: Self.side, resizeMode: .stretch,
                                    normalization: .imagenet()))
@@ -342,6 +351,70 @@ final class Depth: VisionAct {
     _ = rect
     return Frame(image: composed, detail: "near is red, far is blue")
   }
+}
+
+/// MODNet: the background is cut away.
+final class Matte: VisionAct {
+  private static let side = 512
+
+  init() {
+    super.init(
+      title: "Background removal",
+      subtitle: "MODNet",
+      file: "modnet_portrait_matting_coreml_all.pte",
+      cpuFile: "modnet_portrait_matting_xnnpack_fp32.pte",
+      // The portrait half of the clip; a matting model on an empty street has nothing to cut out.
+      sceneOffsetSeconds: 21,
+      config: ImageProcessorConfig(
+        targetWidth: Self.side, targetHeight: Self.side, resizeMode: .stretch,
+        // (pixel / 255 - 0.5) / 0.5 maps 0-255 onto [-1, 1].
+        normalization: ImageNormalization(scaleFactor: 1.0 / 255.0, mean: [0.5, 0.5, 0.5],
+                                          standardDeviation: [0.5, 0.5, 0.5])))
+  }
+
+  override func render(outputs: [Value], source: CGImage, phase: Double) -> Frame? {
+    guard let alpha: Tensor<Float> = outputs[0].tensor() else { return nil }
+    let n = Self.side * Self.side
+    var mask = [UInt8](repeating: 0, count: n * 4)
+    var covered = 0
+    alpha.withUnsafeBytes { buf in
+      for i in 0..<n {
+        let a = max(0, min(1, buf[i]))
+        if a > 0.5 { covered += 1 }
+        mask[i * 4 + 3] = UInt8(a * 255)
+      }
+    }
+    guard let alphaImage = imageFromRGBA(mask, width: Self.side, height: Self.side, smooth: true)
+    else { return nil }
+    let size = CGSize(width: source.width, height: source.height)
+    let renderer = UIGraphicsImageRenderer(size: size, format: matteFormat())
+    let cut = renderer.image { ctx in
+      let cg = ctx.cgContext
+      if let backdrop = CGGradient(
+        colorsSpace: CGColorSpaceCreateDeviceRGB(),
+        colors: [UIColor(red: 0.04, green: 0.44, blue: 0.34, alpha: 1).cgColor,
+                 UIColor(red: 0.02, green: 0.20, blue: 0.28, alpha: 1).cgColor] as CFArray,
+        locations: [0, 1]) {
+        cg.drawLinearGradient(backdrop, start: .zero, end: CGPoint(x: 0, y: size.height),
+                              options: [])
+      }
+      drawingImages(in: cg, size: size) { full in
+        cg.saveGState()
+        cg.clip(to: full, mask: alphaImage)
+        cg.draw(source, in: full)
+        cg.restoreGState()
+      }
+    }
+    return Frame(image: cut,
+                 detail: String(format: "foreground %.0f%%", Double(covered) * 100 / Double(n)))
+  }
+}
+
+private func matteFormat() -> UIGraphicsImageRendererFormat {
+  let format = UIGraphicsImageRendererFormat.default()
+  format.opaque = true
+  format.scale = 1
+  return format
 }
 
 // MARK: - Drawing helpers

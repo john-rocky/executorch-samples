@@ -35,17 +35,34 @@ final class SceneClip {
     openReader(at: segmentStart)
   }
 
-  /// The next frame, or the first frame of this act's segment again once the clip runs out.
-  func next() -> CVPixelBuffer? {
-    if let buffer = pull() { return buffer }
-    openReader(at: segmentStart)
-    return pull()
+  /// The frame that belongs `elapsed` seconds into this act, dropping any the caller was too slow
+  /// to collect.
+  ///
+  /// Tying the clip to the wall clock rather than to the inference loop is what makes two runs
+  /// comparable: a slow engine and a fast one both show the same footage at the same second, so
+  /// the recordings can be laid side by side and line up. Driven by frame count instead, the slow
+  /// run would also play the scene in slow motion, and the two would drift apart.
+  func frame(atActTime elapsed: Double) -> CVPixelBuffer? {
+    let target = elapsed.truncatingRemainder(dividingBy: max(duration - segmentStart, 0.001))
+    var latest: CVPixelBuffer?
+    var guardRail = 0
+    while guardRail < 120 {
+      guard let (buffer, seconds) = pullTimed() else {
+        openReader(at: segmentStart)
+        return latest ?? pullTimed()?.0
+      }
+      latest = buffer
+      if seconds - segmentStart >= target { break }
+      guardRail += 1
+    }
+    return latest
   }
 
-  private func pull() -> CVPixelBuffer? {
+  private func pullTimed() -> (CVPixelBuffer, Double)? {
     guard let output, reader?.status == .reading,
-          let sample = output.copyNextSampleBuffer() else { return nil }
-    return CMSampleBufferGetImageBuffer(sample)
+          let sample = output.copyNextSampleBuffer(),
+          let buffer = CMSampleBufferGetImageBuffer(sample) else { return nil }
+    return (buffer, CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample)))
   }
 
   private func openReader(at seconds: Double) {

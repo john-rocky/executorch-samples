@@ -66,6 +66,29 @@ What it looks for:
 An act whose file is missing says so on screen and the reel moves on, so a
 subset works fine.
 
+### Recording the comparison
+
+The reel runs on one engine at a time, full screen. Which one is decided by a file:
+
+```bash
+D=Documents
+printf 'coreml' > engine.txt   # or 'cpu'
+```
+
+Record the whole reel once with each, then put the two side by side:
+
+```bash
+tools/side_by_side.sh coreml.mov 12.5 cpu.mov 47.0 36 out.mp4
+```
+
+The two runs line up without any syncing work. Acts advance on a wall clock, and the clip is
+sampled by act-relative time rather than by frame count — so a slow engine shows the same footage
+at the same second as a fast one, instead of also playing the scene in slow motion. The only
+difference left between the two halves is the engine.
+
+Give the first act a moment before recording: the Core ML delegate compiles on first use, so the
+opening depth act reads about 273 ms and settles to 61 ms on the next lap.
+
 ### Recording it
 
 A recording made on live frames shows whatever the lens happened to be pointed

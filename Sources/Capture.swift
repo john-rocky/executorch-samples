@@ -26,6 +26,13 @@ final class Capture: ObservableObject {
   private let runSeconds: TimeInterval = 85
 
   func start() {
+    // Opt-in. Capturing from the Mac over the cable is the cleaner way to record, and asking
+    // ReplayKit for permission puts a system alert on the very screen being filmed. Drop a file
+    // named `record` next to the models to use the in-app writer instead.
+    let wanted = FileManager.default.fileExists(atPath:
+      FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("record").path)
+    guard wanted else { return }
     let recorder = RPScreenRecorder.shared()
     reelLog("screen recorder available=%@ recording=%@",
             recorder.isAvailable ? "yes" : "no", isRecording ? "yes" : "no")
