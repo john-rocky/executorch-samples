@@ -70,10 +70,11 @@ absent does not stop the reel, which is convenient while developing and misleadi
 The reel runs on one engine at a time, full screen. Which one is decided by a file:
 
 ```bash
-printf 'cpu' > engine.txt      # or 'coreml'; anything else, or no file at all, means Core ML
-xcrun devicectl device copy to --device <UDID> --source engine.txt \
-  --destination Documents/engine.txt
+tools/push_models.sh coreml    # eight .pte files and the switch
+tools/push_models.sh cpu       # same files, other switch
 ```
+
+Anything other than `cpu` or `xnnpack` in that file, or no file at all, means Core ML.
 
 Record the whole reel once with each, then put the two side by side:
 
