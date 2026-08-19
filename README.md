@@ -71,8 +71,9 @@ subset works fine.
 The reel runs on one engine at a time, full screen. Which one is decided by a file:
 
 ```bash
-D=Documents
-printf 'coreml' > engine.txt   # or 'cpu'
+printf 'cpu' > engine.txt      # or 'coreml'; anything else, or no file at all, means Core ML
+xcrun devicectl device copy to --device <UDID> --source engine.txt \
+  --destination Documents/engine.txt
 ```
 
 Record the whole reel once with each, then put the two side by side:
