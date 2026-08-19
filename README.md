@@ -1,37 +1,37 @@
 # ExecuTorch Showreel — iOS
 
-Six models, one iPhone, one screen each. Four run on the Neural Engine through
-ExecuTorch's Core ML delegate; the LLM runs on the CPU through XNNPACK. Every
-number on screen is measured on the device as it runs.
+Four models, one iPhone, one screen each, and one question: what does ExecuTorch's Core ML
+delegate actually buy you over its CPU backend? The reel runs on one engine per launch, so the
+same four acts can be recorded twice and laid side by side. Every number on screen is measured on
+the device as it runs.
 
-| Act | Model | Engine | What runs |
+| Act | Model | What runs |
+|---|---|---|
+| Monocular depth | Depth Anything V2-S | a wipe sweeps the photograph into its depth |
+| Portrait matting | MODNet | the subject lifted off the background |
+| Semantic segmentation | PIDNet-S (Cityscapes) | 19-class palette, dominant classes named |
+| Object detection | YOLOX-s (COCO) | boxes over the frame |
+
+Measured on an iPhone 17 Pro, steady state, same `.pte` graph on both sides:
+
+| model | XNNPACK (CPU) | Core ML (ANE) | |
 |---|---|---|---|
-| Object detection | YOLOX-s (COCO) | Core ML | boxes over the frame |
-| Semantic segmentation | PIDNet-S (Cityscapes) | Core ML | 19-class palette, dominant classes named |
-| Monocular depth | Depth Anything V2-S | Core ML | a wipe sweeps the photograph into its depth |
-| Same model, both engines | MODNet | Core ML **and** XNNPACK | the identical graph timed on both, side by side |
-| Text generation | Qwen3.5-0.8B, 8da4w | XNNPACK | tokens streamed from a fixed prompt |
-| Speech recognition | Whisper-tiny | Core ML | a WAV transcribed, token by token |
+| Depth Anything V2-S | 939 ms | 61 ms | 15.4x |
+| YOLOX-s | 175 ms | 11 ms | 15.9x |
+| MODNet | 133 ms | 9 ms | 14.9x |
+| PIDNet-S | 91.6 ms | 8.7 ms | 10.6x |
 
-The fourth act is the point of the whole thing. It loads MODNet twice — the
-Core ML build and the XNNPACK build — and runs both on the same frame in the
-same second, drawing both timings as bars. Nothing has to be taken on trust.
+`Chat.swift` and `Listen.swift` still hold the Qwen and Whisper acts. They are out of the reel
+because a text act has nothing to compare — the LLM has no Core ML build — and the reel exists to
+make one comparison four times rather than once among five other things.
 
 ## Why iOS
 
-The same `.pte` files run on Android, and on Android they run on the CPU,
-because ExecuTorch has no working accelerator path there. On iOS the Core ML
-delegate reaches the Neural Engine, and the gap is not subtle — measured on an
-iPhone 17 Pro across seven models, **3.5x to 13.9x, median 12x**, at roughly
-half the file size:
-
-| model | XNNPACK (CPU) | Core ML (ANE) |
-|---|---|---|
-| Depth Anything V2-S | 500.8 ms | 42.7 ms |
-| MODNet | 81.7 ms | 5.9 ms |
-
-Those figures come from the model cards on the shelf, each of which also
-carries the parity check against PyTorch eager that qualified the build.
+The same `.pte` files run on Android, and on Android they run on the CPU: ExecuTorch has no
+working accelerator path there. So on iOS the delegate is not a tuning knob, it is the difference
+between the table above and a tenth of it — which is why the reel spends all four acts on that one
+comparison. Each model card on the shelf carries the same figures alongside the parity check
+against PyTorch eager that qualified the build.
 
 ## Running it
 
@@ -53,18 +53,17 @@ What it looks for:
 
 | file | from |
 |---|---|
-| `yolox_s_coreml_all.pte` | [YOLOX-s](https://huggingface.co/mlboydaisuke/YOLOX-s-ExecuTorch) |
-| `pidnet_s_cityscapes_coreml_all.pte` | [PIDNet-S](https://huggingface.co/mlboydaisuke/PIDNet-S-Cityscapes-ExecuTorch) |
 | `depth_anything_v2_small_coreml_all.pte` | [Depth Anything V2-S](https://huggingface.co/mlboydaisuke/Depth-Anything-V2-Small-ExecuTorch) |
-| `modnet_portrait_matting_coreml_all.pte` + `..._xnnpack_fp32.pte` | [MODNet](https://huggingface.co/mlboydaisuke/MODNet-ExecuTorch) |
-| `qwen.pte` + `qwen_tokenizer.json` | [Qwen3.5-0.8B](https://huggingface.co/mlboydaisuke/Qwen3.5-0.8B-ExecuTorch) |
-| `whisper_tiny_encoder_coreml_all.pte` + `..._decoder_...` + `whisper_tokenizer.json` | [Whisper-tiny](https://huggingface.co/mlboydaisuke/Whisper-tiny-ExecuTorch) |
-| `whisper_preprocess.pte` | `extension/audio/mel_spectrogram.py` in the ExecuTorch tree |
-| `speech.wav` | any 16 kHz mono WAV |
+| `modnet_portrait_matting_coreml_all.pte` | [MODNet](https://huggingface.co/mlboydaisuke/MODNet-ExecuTorch) |
+| `pidnet_s_cityscapes_coreml_all.pte` | [PIDNet-S](https://huggingface.co/mlboydaisuke/PIDNet-S-Cityscapes-ExecuTorch) |
+| `yolox_s_coreml_all.pte` | [YOLOX-s](https://huggingface.co/mlboydaisuke/YOLOX-s-ExecuTorch) |
+| the four matching `..._xnnpack_fp32.pte` | same four repos — these are what the CPU run loads |
 | `scene.mp4` | optional, see below |
 
-An act whose file is missing says so on screen and the reel moves on, so a
-subset works fine.
+Both builds of all four have to be on the device before recording, because the engine is chosen at
+launch and a missing file means that act says so on screen and shows nothing. An act whose file is
+absent does not stop the reel, which is convenient while developing and misleading while recording
+— check the log line each act prints before you start.
 
 ### Recording the comparison
 
