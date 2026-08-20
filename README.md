@@ -167,6 +167,13 @@ Note where the delegate leaves you: depth is now inference-bound and honest at 1
 at 7 ms is bound by a full-resolution masked composite in the app. Making the model sixteen times
 faster moved the bottleneck out of the model.
 
+That app-side floor is also why the reel counts frames. Both engines pay the same ~50 ms of
+decoding and compositing per frame, which is nothing next to XNNPACK's 950 ms and everything next
+to Core ML's 9 ms — so an eighteen-fold gap in the model arrives on screen as four-and-a-half, and
+over a gentle pan four frames a second and twenty look alike. The count rising against a fixed
+scale — nine seconds at the loop's 30 fps ceiling — puts the difference somewhere the footage
+cannot soften it.
+
 ## Five things worth knowing
 
 **Kernels and backends need `-all_load`.** They register themselves from static

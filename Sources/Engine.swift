@@ -24,6 +24,8 @@ final class Engine: ObservableObject {
   @Published var headline = ""
   @Published var detail = ""
   @Published var body = ""
+  /// Inferences finished since the act began, published so the view can draw the count rising.
+  @Published var frames = 0
   @Published var showsText = false
   @Published var isGenerating = false
   @Published var index = 0
@@ -61,6 +63,9 @@ final class Engine: ObservableObject {
   private var smoothedMs: Double = 0
   /// Smoothed frame-to-frame gap, which is what the screen is doing.
   private var smoothedPeriod: Double = 0
+  /// Inferences finished since this act began. Two engines given the same nine seconds finish very
+  /// different numbers of them, and unlike smoothness that difference survives a slow pan.
+  private var actFrames = 0
   /// Every inference of the act now ending, so its steady state can be reported as a number rather
   /// than read back off a video frame.
   private var samples: [Double] = []
@@ -141,6 +146,8 @@ final class Engine: ObservableObject {
     isGenerating = isText
     smoothedMs = 0
     smoothedPeriod = 0
+    actFrames = 0
+    frames = 0
     if isText { body = "" }
     // Until the incoming model produces something the screen would otherwise keep the outgoing
     // model's overlay under the new act's title, which reads as the reel showing a wrong answer.
@@ -310,12 +317,15 @@ final class Engine: ObservableObject {
       // mapping and the hand-off to the main thread to pay for — and putting the implied one on
       // screen next to visibly slower footage is a claim anybody can see is false.
       let rate = smoothedPeriod > 0 ? 1000 / smoothedPeriod : 0
+      actFrames += 1
+      let done = actFrames
       DispatchQueue.main.async { [weak self] in
         guard let self, self.act === current else { return }
         self.outputImage = frame.image
         self.headline = String(format: "%.0f ms", shown)
+        self.frames = done
         self.detail = rate > 0
-          ? String(format: "%.0f fps on screen  ·  %@", rate, frame.detail)
+          ? String(format: "%.0f fps  ·  %@", rate, frame.detail)
           : frame.detail
       }
     } catch {

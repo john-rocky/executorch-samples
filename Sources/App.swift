@@ -125,6 +125,9 @@ struct ReelView: View {
             .foregroundColor(Color(white: 0.88))
         }
         .padding(.top, 4)
+
+        framesBar
+          .padding(.top, 12)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, 22)
@@ -135,5 +138,30 @@ struct ReelView: View {
                        startPoint: .top, endPoint: .bottom))
     }
     .ignoresSafeArea(edges: .bottom)
+  }
+
+  /// How many inferences the act has finished, against a scale both engines share.
+  ///
+  /// Smoothness is a poor way to show this. Over a slow pan, four frames a second and twenty look
+  /// much the same, so every act where the delegate wins by less than an order of magnitude reads
+  /// as a tie. A count rising against a fixed scale does not care how gentle the footage is.
+  private var framesBar: some View {
+    // Nine seconds at the loop's thirty-a-second ceiling. Fixing the scale is the whole point: put
+    // each engine against its own best and both bars fill.
+    let fraction = min(1, Double(engine.frames) / 270)
+    return VStack(alignment: .leading, spacing: 7) {
+      GeometryReader { geo in
+        ZStack(alignment: .leading) {
+          Capsule().fill(Color(white: 1, opacity: 0.16))
+          Capsule().fill(Self.accent)
+            .frame(width: max(3, geo.size.width * fraction))
+        }
+      }
+      .frame(height: 11)
+      Text("\(engine.frames) frames this act")
+        .font(.system(size: 20, weight: .heavy, design: .rounded))
+        .monospacedDigit()
+        .foregroundColor(.white)
+    }
   }
 }
