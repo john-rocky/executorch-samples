@@ -59,9 +59,19 @@ final class Engine: ObservableObject {
   private var lastPlainFrameAge = 99
   /// Smoothed so the headline reads as a rate rather than flickering every frame.
   private var smoothedMs: Double = 0
+  /// Smoothed frame-to-frame gap, which is what the screen is doing.
+  private var smoothedPeriod: Double = 0
   /// Every inference of the act now ending, so its steady state can be reported as a number rather
   /// than read back off a video frame.
   private var samples: [Double] = []
+  /// The gap between one finished frame and the next — what the screen actually does, as opposed
+  /// to what the model costs.
+  private var periods: [Double] = []
+  private var lastFrameAt: Double = 0
+  private var decodeMs: [Double] = []
+  private var drawMs: [Double] = []
+  private var pullMs: [Double] = []
+  private var prepMs: [Double] = []
   private var samplingAct = ""
   /// Writes one PNG per act into Documents when a file named `dump` sits next to the models, so
   /// what the reel draws can be looked at without filming the screen.
@@ -130,6 +140,7 @@ final class Engine: ObservableObject {
     showsText = isText
     isGenerating = isText
     smoothedMs = 0
+    smoothedPeriod = 0
     if isText { body = "" }
     // Until the incoming model produces something the screen would otherwise keep the outgoing
     // model's overlay under the new act's title, which reads as the reel showing a wrong answer.
@@ -190,12 +201,28 @@ final class Engine: ObservableObject {
   /// pays for compiling the model, and quoting a median that includes it describes the load, not
   /// the model.
   private func reportSamples() {
-    defer { samples = [] }
+    defer {
+      samples = []; periods = []; decodeMs = []; drawMs = []; pullMs = []; prepMs = []
+      lastFrameAt = 0
+    }
     guard samples.count > 6, !samplingAct.isEmpty else { return }
     let steady = samples.dropFirst(3).sorted()
     let median = steady[steady.count / 2]
-    reelLog("%@ | %@ | median %.1f ms over %d, first %.0f ms",
-            samplingAct, useCPU ? "XNNPACK" : "Core ML", median, steady.count, samples[0])
+    let shownFps: Double
+    if periods.count > 6 {
+      let gaps = periods.dropFirst(3).sorted()
+      shownFps = 1000 / max(gaps[gaps.count / 2], 0.001)
+    } else {
+      shownFps = 0
+    }
+    func mid(_ xs: [Double]) -> Double {
+      guard xs.count > 4 else { return 0 }
+      let s = xs.dropFirst(3).sorted()
+      return s[s.count / 2]
+    }
+    reelLog("%@ | %@ | infer %.1f | prep %.1f | pull %.1f | decode %.1f | draw %.1f | screen %.1f fps",
+            samplingAct, useCPU ? "XNNPACK" : "Core ML", median,
+            mid(prepMs), mid(pullMs), mid(decodeMs), mid(drawMs), shownFps)
   }
 
   // MARK: - Frames
@@ -212,7 +239,10 @@ final class Engine: ObservableObject {
     let started = CFAbsoluteTimeGetCurrent()
     autoreleasepool {
       let elapsed = CFAbsoluteTimeGetCurrent() - actStartedAt
-      if let clip, let buffer = clip.frame(atActTime: elapsed) {
+      let pullStart = CFAbsoluteTimeGetCurrent()
+      let pulled = clip?.frame(atActTime: elapsed)
+      pullMs.append((CFAbsoluteTimeGetCurrent() - pullStart) * 1000)
+      if let buffer = pulled {
         consumeOnQueue(buffer)
       }
     }
@@ -227,7 +257,9 @@ final class Engine: ObservableObject {
 
   private func consumeOnQueue(_ buffer: CVPixelBuffer) {
     let current = act
+    let decodeStart = CFAbsoluteTimeGetCurrent()
     guard let source = cgImage(from: buffer) else { return }
+    decodeMs.append((CFAbsoluteTimeGetCurrent() - decodeStart) * 1000)
     // Only kept for the moment an act changes, so it does not need refreshing every frame.
     if lastPlainFrameAge > 20 {
       lastPlainFrame = UIImage(cgImage: source)
@@ -248,25 +280,43 @@ final class Engine: ObservableObject {
     }
 
     do {
+      let prepStart = CFAbsoluteTimeGetCurrent()
       let input = vision.adjust(try processor.process(buffer))
+      prepMs.append((CFAbsoluteTimeGetCurrent() - prepStart) * 1000)
       let start = CFAbsoluteTimeGetCurrent()
       let outputs: [Value] = try module.forward([input])
       let ms = (CFAbsoluteTimeGetCurrent() - start) * 1000
       // The comparison act runs the same input through the CPU build straight afterwards, so both
       // numbers on screen come from the same frame rather than from two different moments.
       let phase = min(1, (CFAbsoluteTimeGetCurrent() - actStartedAt) / visionSeconds)
+      let drawStart = CFAbsoluteTimeGetCurrent()
       guard let frame = vision.render(outputs: outputs, source: source, phase: phase) else {
         return
       }
+      drawMs.append((CFAbsoluteTimeGetCurrent() - drawStart) * 1000)
       samples.append(ms)
+      let now = CFAbsoluteTimeGetCurrent()
+      if lastFrameAt > 0 {
+        let gap = (now - lastFrameAt) * 1000
+        periods.append(gap)
+        smoothedPeriod = smoothedPeriod == 0 ? gap : smoothedPeriod * 0.8 + gap * 0.2
+      }
+      lastFrameAt = now
       dump(frame.image, for: current)
       smoothedMs = smoothedMs == 0 ? ms : smoothedMs * 0.7 + ms * 0.3
       let shown = smoothedMs
+      // The rate the screen is actually managing, not the one the inference time implies. They are
+      // not the same number — an eight-millisecond model still leaves the compositing, the colour
+      // mapping and the hand-off to the main thread to pay for — and putting the implied one on
+      // screen next to visibly slower footage is a claim anybody can see is false.
+      let rate = smoothedPeriod > 0 ? 1000 / smoothedPeriod : 0
       DispatchQueue.main.async { [weak self] in
         guard let self, self.act === current else { return }
         self.outputImage = frame.image
         self.headline = String(format: "%.0f ms", shown)
-        self.detail = String(format: "%.0f fps  ·  %@", 1000 / max(shown, 0.001), frame.detail)
+        self.detail = rate > 0
+          ? String(format: "%.0f fps on screen  ·  %@", rate, frame.detail)
+          : frame.detail
       }
     } catch {
       reelLog("frame failed on %@: %@", current.title, String(describing: error))

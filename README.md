@@ -131,6 +131,42 @@ atom.
 backgrounded app holding ~700 MB of mapped weights is the first thing the system
 kills.
 
+## Build it Release before believing a timing
+
+The reel's own numbers are C++ either way, so a Debug build hides nothing about the model — and
+everything about the app around it. Measured on the same device, same lap, the only difference the
+configuration:
+
+| | Debug | Release |
+|---|---|---|
+| YOLOX preprocessing | 55.4 ms | 2.6 ms |
+| depth compositing | 55.0 ms | 7.0 ms |
+| depth act, on screen | 9.2 fps | 17.9 fps |
+
+Swift's per-element bounds checks and retain traffic are the whole gap, and every hot path here is
+a loop over a few hundred thousand pixels. A Debug build makes the app look like the runtime's
+fault.
+
+## The rate on screen is not one over the inference time
+
+An eight-millisecond model does not put 125 frames on screen. The colour mapping, the compositing
+and the hand-off to the main thread are still to pay for, and on the Neural Engine they cost more
+than the inference does:
+
+| act | infer | preprocess | decode | draw | on screen |
+|---|---|---|---|---|---|
+| Depth Anything V2-S | 43 ms | 1.4 | 4.4 | 7 | 17 fps |
+| MODNet | 7.1 ms | 1.2 | 4.2 | 29 | 24 fps |
+| YOLOX-s | 10.4 ms | 2.6 | 4.4 | 4.3 | 29 fps |
+
+So the reel shows the measured frame-to-frame rate rather than the one the inference time implies.
+The implied number is not wrong so much as about a different thing, and putting it next to footage
+anybody can watch is a claim that loses.
+
+Note where the delegate leaves you: depth is now inference-bound and honest at 17 fps, while MODNet
+at 7 ms is bound by a full-resolution masked composite in the app. Making the model sixteen times
+faster moved the bottleneck out of the model.
+
 ## Five things worth knowing
 
 **Kernels and backends need `-all_load`.** They register themselves from static
