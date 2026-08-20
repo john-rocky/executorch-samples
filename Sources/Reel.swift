@@ -3,9 +3,28 @@ import ExecuTorch
 import UIKit
 
 /// What an act produced: the frame to show and one line naming what happened.
+/// What an act wants on screen, as pieces rather than as a picture.
+///
+/// Composing them here — a full-resolution `UIGraphicsImageRenderer` pass, then a fresh `UIImage`
+/// handed to SwiftUI to upload as a texture — cost more per frame than the model did once the
+/// delegate was doing its job. Handing over the photograph, the model's own small output and where
+/// the reveal has reached lets Core Animation scale and stack them on the GPU, which is what it is
+/// for.
 struct Frame {
-  let image: UIImage
+  /// The source frame, shown underneath.
+  let photo: CGImage
+  /// The model's output, stretched over the photograph. Nil leaves the photograph bare.
+  let overlay: CGImage?
+  /// How much of the width the overlay covers, 0 to 1.
+  let reveal: CGFloat
   let detail: String
+
+  init(photo: CGImage, overlay: CGImage? = nil, reveal: CGFloat = 1, detail: String) {
+    self.photo = photo
+    self.overlay = overlay
+    self.reveal = reveal
+    self.detail = detail
+  }
 }
 
 /// One segment of the reel.
@@ -111,7 +130,7 @@ final class Detect: VisionAct {
       .map { "\($0.value.count) \(COCO.labels[$0.key])" }
       .sorted()
       .joined(separator: ", ")
-    return Frame(image: draw(kept, on: source),
+    return Frame(photo: draw(kept, on: source).cgImage ?? source,
                  detail: kept.isEmpty ? "nothing over 45%" : counts)
   }
 
@@ -283,7 +302,7 @@ final class Segment: VisionAct {
       .map { String(format: "%@ %.0f%%", Cityscapes.labels[$0.offset],
                     Double($0.element) * 100 / total) }
       .joined(separator: "  ·  ")
-    return Frame(image: composite(mask, over: source), detail: top)
+    return Frame(photo: composite(mask, over: source).cgImage ?? source, detail: top)
   }
 }
 
@@ -326,30 +345,13 @@ final class Depth: VisionAct {
     guard let map = imageFromRGBA(rgba, width: Self.side, height: Self.side, smooth: true) else {
       return nil
     }
-    let size = CGSize(width: source.width, height: source.height)
-    let rect = CGRect(origin: .zero, size: size)
     // A full-screen ramp is pretty but says nothing about where it came from. Sweeping the reveal
     // across the frame keeps the photograph and its depth on screen together, so the eye can check
-    // one against the other.
+    // one against the other. Where the sweep has reached is a number now; the stacking is the
+    // compositor's job.
     let sweep = min(1, max(0, (phase - 0.12) / 0.5))
-    let edge = size.width * CGFloat(sweep)
-    let renderer = UIGraphicsImageRenderer(size: size, format: opaqueFormat())
-    let composed = renderer.image { ctx in
-      let cg = ctx.cgContext
-      drawingImages(in: cg, size: size) { full in
-        cg.draw(source, in: full)
-        cg.saveGState()
-        cg.clip(to: CGRect(x: 0, y: 0, width: edge, height: size.height))
-        cg.draw(map, in: full)
-        cg.restoreGState()
-      }
-      if edge > 1, edge < size.width - 1 {
-        cg.setFillColor(UIColor.white.cgColor)
-        cg.fill(CGRect(x: edge - 1.5, y: 0, width: 3, height: size.height))
-      }
-    }
-    _ = rect
-    return Frame(image: composed, detail: "near is red, far is blue")
+    return Frame(photo: source, overlay: map, reveal: CGFloat(sweep),
+                 detail: "near is red, far is blue")
   }
 }
 
@@ -405,7 +407,7 @@ final class Matte: VisionAct {
         cg.restoreGState()
       }
     }
-    return Frame(image: cut,
+    return Frame(photo: cut.cgImage ?? source,
                  detail: String(format: "foreground %.0f%%", Double(covered) * 100 / Double(n)))
   }
 }

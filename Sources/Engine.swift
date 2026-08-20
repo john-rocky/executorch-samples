@@ -5,7 +5,11 @@ import ExecuTorch
 import UIKit
 
 /// How long a vision act holds the screen. Text acts run until the model stops.
-private let visionSeconds: Double = 9
+///
+/// Long enough for the reveal to cross the frame and then leave the depth map alone for a while,
+/// because the sweep and the footage are two different motions and only the second one shows what
+/// the frame rate is doing.
+private let visionSeconds: Double = 15
 
 /// A text act that never finishes still has to hand the screen back.
 private let textTimeoutSeconds: Double = 45
@@ -16,7 +20,7 @@ private let textTimeoutSeconds: Double = 45
 /// on first use — so the two text models are opened up front on their own thread and the vision
 /// models are opened as their act arrives.
 final class Engine: ObservableObject {
-  @Published var outputImage: UIImage?
+  @Published var stage: Frame?
   @Published var title = ""
   @Published var subtitle = ""
   @Published var backend = ""
@@ -34,7 +38,7 @@ final class Engine: ObservableObject {
 
   /// Every act is the same model on both engines. The reel exists to make one point, so it makes
   /// it four times rather than once among five other things.
-  private let acts: [Act] = [Depth(), Matte(), Detect()]
+  private let acts: [Act] = [Depth()]
 
   /// Which build every vision act loads this run. Writing `cpu` into `Documents/engine.txt` makes
   /// the same reel run on XNNPACK instead, so the two recordings differ in one thing only.
@@ -57,7 +61,7 @@ final class Engine: ObservableObject {
   private var processor: ImageProcessor?
   private var clip: SceneClip?
   private var camera: CameraSource?
-  private var lastPlainFrame: UIImage?
+  private var lastPlainFrame: CGImage?
   private var lastPlainFrameAge = 99
   /// Smoothed so the headline reads as a rate rather than flickering every frame.
   private var smoothedMs: Double = 0
@@ -151,7 +155,9 @@ final class Engine: ObservableObject {
     if isText { body = "" }
     // Until the incoming model produces something the screen would otherwise keep the outgoing
     // model's overlay under the new act's title, which reads as the reel showing a wrong answer.
-    if !isText, let plain = lastPlainFrame { outputImage = plain }
+    if !isText, let plain = lastPlainFrame {
+      stage = Frame(photo: plain, detail: "")
+    }
     reelLog("act %@", current.title)
 
     queue.async { [weak self] in self?.swapModel(to: current) }
@@ -269,7 +275,7 @@ final class Engine: ObservableObject {
     decodeMs.append((CFAbsoluteTimeGetCurrent() - decodeStart) * 1000)
     // Only kept for the moment an act changes, so it does not need refreshing every frame.
     if lastPlainFrameAge > 20 {
-      lastPlainFrame = UIImage(cgImage: source)
+      lastPlainFrame = source
       lastPlainFrameAge = 0
     }
     lastPlainFrameAge += 1
@@ -277,10 +283,9 @@ final class Engine: ObservableObject {
     guard let vision = current as? VisionAct, let module, let processor else {
       // A text act still wants the clip behind it rather than a black screen.
       if current is TextAct {
-        let plain = UIImage(cgImage: source)
         DispatchQueue.main.async { [weak self] in
           guard let self, self.act === current else { return }
-          self.outputImage = plain
+          self.stage = Frame(photo: source, detail: "")
         }
       }
       return
@@ -309,7 +314,7 @@ final class Engine: ObservableObject {
         smoothedPeriod = smoothedPeriod == 0 ? gap : smoothedPeriod * 0.8 + gap * 0.2
       }
       lastFrameAt = now
-      dump(frame.image, for: current)
+      dump(frame, for: current)
       smoothedMs = smoothedMs == 0 ? ms : smoothedMs * 0.7 + ms * 0.3
       let shown = smoothedMs
       // The rate the screen is actually managing, not the one the inference time implies. They are
@@ -321,7 +326,7 @@ final class Engine: ObservableObject {
       let done = actFrames
       DispatchQueue.main.async { [weak self] in
         guard let self, self.act === current else { return }
-        self.outputImage = frame.image
+        self.stage = frame
         self.headline = String(format: "%.0f ms", shown)
         self.frames = done
         self.detail = rate > 0
@@ -335,10 +340,10 @@ final class Engine: ObservableObject {
 
   /// Saves the act's rendering once it has settled — early enough to be mid-act, late enough that
   /// a wipe or a sweep has somewhere to be.
-  private func dump(_ image: UIImage, for current: Act) {
+  private func dump(_ frame: Frame, for current: Act) {
     guard dumpsWanted, !dumped.contains(current.title),
           CFAbsoluteTimeGetCurrent() - actStartedAt > 5.5,
-          let png = image.pngData() else { return }
+          let png = UIImage(cgImage: frame.overlay ?? frame.photo).pngData() else { return }
     dumped.insert(current.title)
     let name = current.title.replacingOccurrences(of: " ", with: "_").lowercased()
     try? png.write(to: documents.appendingPathComponent("dump_\(name).png"))

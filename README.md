@@ -8,35 +8,19 @@ the device as it runs.
 | Act | Model | What runs |
 |---|---|---|
 | Monocular depth | Depth Anything V2-S | a wipe sweeps the photograph into its depth |
-| Background removal | MODNet | the subject lifted off the background |
-| Object detection | YOLOX-s (COCO) | boxes over the frame |
 
-PIDNet-S was an act too and is not any more. A Cityscapes model wants a windscreen: wide, level,
-a road filling the lower third. Handed a phone held upright on a pavement it labels the paving as
-road, scatters vegetation across it and breaks a pedestrian into confetti — all at the eighth
-resolution its logits come at, so the mess is also blocky. The model is fine and the footage is
-fine; nothing in the export is wrong. It is the wrong pairing, and no amount of overlay tuning
-fixes it.
+One act, because the comparison only reads at all when the gap is large. On the Neural Engine the
+model costs 43 ms and the screen manages 20 fps; on XNNPACK it costs 650 ms and the screen manages
+1.5. Everything else in the frame — decoding, compositing — comes to under 6 ms on both sides, so
+what is left between the two halves is the model.
 
-Measured on an iPhone 17 Pro, steady state, same `.pte` graph on both sides:
-
-| model | XNNPACK fp32 (CPU) | Core ML (ANE) | |
-|---|---|---|---|
-| Depth Anything V2-S | 794.2 ms | 48.8 ms | 16.3x |
-| MODNet | 138.8 ms | 8.3 ms | 16.7x |
-| YOLOX-s | 48.5 ms | 12.7 ms | 3.8x |
-
-Medians over an act, first three inferences dropped, both engines measured in the same session on
-the same files. The reel logs these itself — a number read off a video frame is a number nobody
-can check.
-
-YOLOX is the one that does not follow. Its 3.8x against the other two at ~16x is the useful part
-of the table: the delegate is not a flat multiplier, and a model whose graph leaves more work
-outside the delegated subgraph keeps more of the CPU's cost.
-
-`Chat.swift` and `Listen.swift` still hold the Qwen and Whisper acts. They are out of the reel
-because a text act has nothing to compare — the LLM has no Core ML build — and the reel exists to
-make one comparison four times rather than once among five other things.
+`Chat.swift`, `Listen.swift`, `Matte`, `Detect` and `Segment` are still here and still build. They
+left the reel for two different reasons. Segmentation was wrong for the footage: a Cityscapes model
+wants a windscreen, and handed a phone held upright on a pavement it calls the paving road and
+breaks a pedestrian into confetti. Matting and detection were right but too close — the app's own
+fixed cost per frame is nothing next to XNNPACK's 157 ms and everything next to Core ML's 9 ms, so
+an eighteen-fold gap in the model arrives on screen as four, and over a gentle pan four frames a
+second and twenty look the same.
 
 ## Why iOS
 

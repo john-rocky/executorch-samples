@@ -45,20 +45,8 @@ struct ReelView: View {
   // MARK: - Layers
 
   private var output: some View {
-    GeometryReader { geo in
-      if let image = engine.outputImage {
-        Image(uiImage: image)
-          .resizable()
-          .scaledToFill()
-          .frame(width: geo.size.width, height: geo.size.height)
-          .clipped()
-          // A cut between acts should read as a cut, not as a frame that quietly changed meaning.
-          .transition(.opacity)
-          .id(engine.index)
-      }
-    }
-    .ignoresSafeArea()
-    .animation(.easeInOut(duration: 0.28), value: engine.index)
+    Stage(frame: engine.stage)
+      .ignoresSafeArea()
   }
 
   private var transcript: some View {
