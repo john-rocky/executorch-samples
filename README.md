@@ -8,18 +8,31 @@ the device as it runs.
 | Act | Model | What runs |
 |---|---|---|
 | Monocular depth | Depth Anything V2-S | a wipe sweeps the photograph into its depth |
-| Portrait matting | MODNet | the subject lifted off the background |
-| Semantic segmentation | PIDNet-S (Cityscapes) | 19-class palette, dominant classes named |
+| Background removal | MODNet | the subject lifted off the background |
 | Object detection | YOLOX-s (COCO) | boxes over the frame |
+
+PIDNet-S was an act too and is not any more. A Cityscapes model wants a windscreen: wide, level,
+a road filling the lower third. Handed a phone held upright on a pavement it labels the paving as
+road, scatters vegetation across it and breaks a pedestrian into confetti — all at the eighth
+resolution its logits come at, so the mess is also blocky. The model is fine and the footage is
+fine; nothing in the export is wrong. It is the wrong pairing, and no amount of overlay tuning
+fixes it.
 
 Measured on an iPhone 17 Pro, steady state, same `.pte` graph on both sides:
 
-| model | XNNPACK (CPU) | Core ML (ANE) | |
+| model | XNNPACK fp32 (CPU) | Core ML (ANE) | |
 |---|---|---|---|
-| Depth Anything V2-S | 939 ms | 61 ms | 15.4x |
-| YOLOX-s | 175 ms | 11 ms | 15.9x |
-| MODNet | 133 ms | 9 ms | 14.9x |
-| PIDNet-S | 91.6 ms | 8.7 ms | 10.6x |
+| Depth Anything V2-S | 794.2 ms | 48.8 ms | 16.3x |
+| MODNet | 138.8 ms | 8.3 ms | 16.7x |
+| YOLOX-s | 48.5 ms | 12.7 ms | 3.8x |
+
+Medians over an act, first three inferences dropped, both engines measured in the same session on
+the same files. The reel logs these itself — a number read off a video frame is a number nobody
+can check.
+
+YOLOX is the one that does not follow. Its 3.8x against the other two at ~16x is the useful part
+of the table: the delegate is not a flat multiplier, and a model whose graph leaves more work
+outside the delegated subgraph keeps more of the CPU's cost.
 
 `Chat.swift` and `Listen.swift` still hold the Qwen and Whisper acts. They are out of the reel
 because a text act has nothing to compare — the LLM has no Core ML build — and the reel exists to

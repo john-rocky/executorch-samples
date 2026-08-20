@@ -32,7 +32,7 @@ final class Engine: ObservableObject {
 
   /// Every act is the same model on both engines. The reel exists to make one point, so it makes
   /// it four times rather than once among five other things.
-  private let acts: [Act] = [Depth(), Matte(), Segment(), Detect()]
+  private let acts: [Act] = [Depth(), Matte(), Detect()]
 
   /// Which build every vision act loads this run. Writing `cpu` into `Documents/engine.txt` makes
   /// the same reel run on XNNPACK instead, so the two recordings differ in one thing only.
@@ -59,6 +59,23 @@ final class Engine: ObservableObject {
   private var lastPlainFrameAge = 99
   /// Smoothed so the headline reads as a rate rather than flickering every frame.
   private var smoothedMs: Double = 0
+  /// Every inference of the act now ending, so its steady state can be reported as a number rather
+  /// than read back off a video frame.
+  private var samples: [Double] = []
+  private var samplingAct = ""
+  /// Writes one PNG per act into Documents when a file named `dump` sits next to the models, so
+  /// what the reel draws can be looked at without filming the screen.
+  ///
+  /// The flag is consumed on read, so dumping lasts exactly one launch. Writing a five-megabyte
+  /// PNG mid-act costs a visible hitch, which is fine while checking the rendering and ruins the
+  /// recording it was checked for.
+  private lazy var dumpsWanted: Bool = {
+    let flag = documents.appendingPathComponent("dump")
+    guard FileManager.default.fileExists(atPath: flag.path) else { return false }
+    try? FileManager.default.removeItem(at: flag)
+    return true
+  }()
+  private var dumped = Set<String>()
 
   private var act: Act { acts[index] }
 
@@ -138,6 +155,8 @@ final class Engine: ObservableObject {
   }
 
   private func swapModel(to current: Act) {
+    reportSamples()
+    samplingAct = current.title
     module = nil
     processor = nil
     guard let vision = current as? VisionAct else { return }
@@ -165,6 +184,18 @@ final class Engine: ObservableObject {
       guard let self, self.act === current else { return }
       self.detail = "running…"
     }
+  }
+
+  /// Logs the act that just ended. The first few inferences are dropped: on Core ML the first one
+  /// pays for compiling the model, and quoting a median that includes it describes the load, not
+  /// the model.
+  private func reportSamples() {
+    defer { samples = [] }
+    guard samples.count > 6, !samplingAct.isEmpty else { return }
+    let steady = samples.dropFirst(3).sorted()
+    let median = steady[steady.count / 2]
+    reelLog("%@ | %@ | median %.1f ms over %d, first %.0f ms",
+            samplingAct, useCPU ? "XNNPACK" : "Core ML", median, steady.count, samples[0])
   }
 
   // MARK: - Frames
@@ -227,6 +258,8 @@ final class Engine: ObservableObject {
       guard let frame = vision.render(outputs: outputs, source: source, phase: phase) else {
         return
       }
+      samples.append(ms)
+      dump(frame.image, for: current)
       smoothedMs = smoothedMs == 0 ? ms : smoothedMs * 0.7 + ms * 0.3
       let shown = smoothedMs
       DispatchQueue.main.async { [weak self] in
@@ -238,6 +271,17 @@ final class Engine: ObservableObject {
     } catch {
       reelLog("frame failed on %@: %@", current.title, String(describing: error))
     }
+  }
+
+  /// Saves the act's rendering once it has settled — early enough to be mid-act, late enough that
+  /// a wipe or a sweep has somewhere to be.
+  private func dump(_ image: UIImage, for current: Act) {
+    guard dumpsWanted, !dumped.contains(current.title),
+          CFAbsoluteTimeGetCurrent() - actStartedAt > 5.5,
+          let png = image.pngData() else { return }
+    dumped.insert(current.title)
+    let name = current.title.replacingOccurrences(of: " ", with: "_").lowercased()
+    try? png.write(to: documents.appendingPathComponent("dump_\(name).png"))
   }
 
   private func cgImage(from buffer: CVPixelBuffer) -> CGImage? {
