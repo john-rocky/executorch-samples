@@ -11,8 +11,10 @@ import UIKit
 /// the frame rate is doing.
 private let visionSeconds: Double = 15
 
-/// A text act that never finishes still has to hand the screen back.
-private let textTimeoutSeconds: Double = 45
+/// A text act that never finishes still has to hand the screen back. Generous, because the Core ML
+/// delegate compiles a language model on first use and that is minutes, not seconds — a deadline
+/// shorter than the compile turns the first run of a demo into a blank screen.
+private let textTimeoutSeconds: Double = 600
 
 /// Drives the reel: one model at a time, filling the screen, advancing on its own.
 ///
@@ -38,7 +40,24 @@ final class Engine: ObservableObject {
 
   /// Every act is the same model on both engines. The reel exists to make one point, so it makes
   /// it four times rather than once among five other things.
-  private let acts: [Act] = [Depth()]
+  /// Which acts the reel plays, named in `Documents/reel.txt` (one per line: `depth`, `llm`).
+  /// Choosing them by file rather than at build time means a demo can be re-aimed between two
+  /// recordings without an install, which is the difference between two takes and two evenings.
+  private lazy var acts: [Act] = {
+    let named = (try? String(contentsOf: documents.appendingPathComponent("reel.txt"),
+                             encoding: .utf8))?
+      .lowercased().split(whereSeparator: { " ,\n".contains($0) }).map(String.init) ?? []
+    let built: [Act] = named.compactMap {
+      switch $0 {
+      case "depth": return Depth()
+      case "llm", "chat": return Chat()
+      case "matte": return Matte()
+      case "detect": return Detect()
+      default: return nil
+      }
+    }
+    return built.isEmpty ? [Depth()] : built
+  }()
 
   /// Which build every vision act loads this run. Writing `cpu` into `Documents/engine.txt` makes
   /// the same reel run on XNNPACK instead, so the two recordings differ in one thing only.
@@ -120,7 +139,8 @@ final class Engine: ObservableObject {
   /// on arrival would put a blank screen in the middle of the reel.
   private func prepareTextActs() {
     let dir = documents
-    Thread.detachNewThread { [acts] in
+    let acts = self.acts
+    Thread.detachNewThread {
       for act in acts.compactMap({ $0 as? TextAct }) {
         let start = CFAbsoluteTimeGetCurrent()
         act.prepare(directory: dir)

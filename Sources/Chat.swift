@@ -1,28 +1,45 @@
 import ExecuTorchLLM
 import Foundation
 
-/// Qwen3.5-0.8B at 8da4w: a prompt goes in, tokens stream out.
+/// LFM2.5-350M generating on whichever backend `engine.txt` names.
 ///
-/// The prompt is fixed so the reel is reproducible — what is being shown is the decode rate on the
-/// device, not the model's taste. This is the one act that does not run on the Neural Engine: the
-/// LLM build is XNNPACK, so it is the CPU number.
+/// Both files hold the same weights: `lfm_coreml.pte` runs on the Neural Engine through
+/// ExecuTorch's Core ML delegate, `lfm_xnnpack.pte` on the CPU through XNNPACK. Until
+/// pytorch/executorch#21979 the Core ML one could not run at all — a buffer written a step after
+/// it was read got taken for constant data, Core ML compiled it into a state, and the runtime has
+/// no state to give it.
+///
+/// The prompt is fixed so the reel is reproducible: what is on screen is the decode rate, not the
+/// model's taste.
 final class Chat: TextAct {
   let title = "Text generation"
-  let subtitle = "Qwen3.5-0.8B · 8da4w"
-  let backend = "XNNPACK · CPU"
+  let subtitle = "LFM2.5-350M"
+  var backend = "Core ML · Neural Engine"
   let sceneOffsetSeconds: Double = 12
 
   private static let prompt = "In two sentences: why run a model on the phone instead of a server?"
 
   private var runner: TextRunner?
+  /// Raised once `prepare` has finished, whether or not it found a model. Opening the Core ML
+  /// build takes a while the first time — the delegate compiles it — and the act arrives before
+  /// that is done, so it waits rather than reporting the model missing.
+  private let ready = DispatchSemaphore(value: 0)
+  private var missing = false
   private var startedAt = CFAbsoluteTimeGetCurrent()
   private var produced = 0
 
   func prepare(directory: URL) {
-    let model = directory.appendingPathComponent("qwen.pte")
-    let tokenizer = directory.appendingPathComponent("qwen_tokenizer.json")
+    let choice = (try? String(contentsOf: directory.appendingPathComponent("engine.txt"),
+                              encoding: .utf8))?
+      .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let onCPU = choice == "cpu" || choice == "xnnpack"
+    backend = onCPU ? "XNNPACK · CPU" : "Core ML · Neural Engine"
+    let model = directory.appendingPathComponent(onCPU ? "lfm_xnnpack.pte" : "lfm_coreml.pte")
+    let tokenizer = directory.appendingPathComponent("lfm_tokenizer.json")
+    defer { ready.signal() }
     let files = FileManager.default
     guard files.fileExists(atPath: model.path), files.fileExists(atPath: tokenizer.path) else {
+      missing = true
       return
     }
     let runner = TextRunner(modelPath: model.path, tokenizerPath: tokenizer.path)
@@ -37,8 +54,12 @@ final class Chat: TextAct {
   func run(sink: TextSink) {
     // The question goes up first, so the screen reads as a prompt waiting for an answer.
     sink.body(Self.prompt)
-    guard let runner else {
-      sink.body("push qwen.pte and qwen_tokenizer.json")
+    sink.stats("", backend.hasPrefix("Core ML") ? "compiling for the Neural Engine…" : "opening…")
+    // Waiting on a semaphore rather than polling a flag: the model is opened once, on another
+    // thread, and this act cannot start without it.
+    _ = ready.wait(timeout: .now() + 600)
+    guard let runner, !missing else {
+      sink.body("push lfm_coreml.pte, lfm_xnnpack.pte and lfm_tokenizer.json")
       sink.stats("", "unavailable")
       sink.done()
       return
@@ -53,11 +74,9 @@ final class Chat: TextAct {
       $0.temperature = 0.7
       $0.isEchoEnabled = false
     }
-    // Qwen3.5 is a reasoning model: left alone it opens <think> and can spend thousands of tokens
-    // there before answering. Pre-closing an empty think block is what the reference template does
-    // for enable_thinking=false, and it is the difference between a two-second answer and a
-    // seven-minute one.
-    let turn = "<|im_start|>user\n\(Self.prompt)<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    // LFM2.5's own chat template. Feeding a bare prompt instead produces continuation rather than
+    // an answer, which reads as the model misbehaving when it is the caller's mistake.
+    let turn = "<|im_start|>user\n\(Self.prompt)<|im_end|>\n<|im_start|>assistant\n"
     do {
       try runner.generate(turn, config) { [weak self] token in
         guard let self else { return }
