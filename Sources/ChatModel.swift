@@ -32,6 +32,14 @@ final class ChatModel: ObservableObject {
   /// What the model was exported with. Kept here rather than read from the file because the
   /// runner does not expose it; both current builds use 2048.
   private let contextTokens = 2048
+  /// The longest prompt sent to the current runner.
+  ///
+  /// The KV cache outlives a `generate` call and is not cleared for the next one, so a prompt
+  /// shorter than the one before it leaves the tail of the old conversation in place and the
+  /// model reads it: ask a long question in Japanese, then a short one in English, and the answer
+  /// comes back in Japanese. Prompts grow while the history does, so this only bites once the
+  /// history starts being trimmed — which is exactly when it would be hardest to explain.
+  private var longestPromptSent = 0
   private var startedAt = CFAbsoluteTimeGetCurrent()
   private var produced = 0
 
@@ -133,6 +141,15 @@ final class ChatModel: ObservableObject {
     draft = ""
     problem = ""
     turns.append(Turn(isMine: true, text: question))
+    dispatch(question)
+  }
+
+  /// Ask again after the runner was reopened, without adding the question to the transcript twice.
+  private func send(retrying question: String) {
+    dispatch(question)
+  }
+
+  private func dispatch(_ question: String) {
     guard let runner else {
       problem = "The model is not open yet."
       return
@@ -147,6 +164,24 @@ final class ChatModel: ObservableObject {
     var started = false
 
     let turn = conversation(endingWith: question)
+    if estimate(turn) < longestPromptSent {
+      // Shorter than something already in the cache. Opening the model again is the only way to
+      // clear it, and it costs a second on XNNPACK and a compile on Core ML — worth it against
+      // answering the wrong question.
+      reelLog("chat | reopening: prompt shrank below the cache")
+      self.runner = nil
+      self.isReady = false
+      self.longestPromptSent = 0
+      turns.append(Turn(isMine: false, text: "…"))
+      turns.removeLast()
+      open()
+      status = "clearing the context…"
+      queue.async { [weak self] in
+        DispatchQueue.main.async { self?.send(retrying: question) }
+      }
+      return
+    }
+    longestPromptSent = max(longestPromptSent, estimate(turn))
     let config = Config {
       $0.maximumNewTokens = 256
       // Greedy, so the same question gives the same answer and a demo is reproducible.
