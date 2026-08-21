@@ -1,26 +1,56 @@
-# ExecuTorch Showreel — iOS
+# ExecuTorch on iPhone
 
-Four models, one iPhone, one screen each, and one question: what does ExecuTorch's Core ML
-delegate actually buy you over its CPU backend? The reel runs on one engine per launch, so the
-same four acts can be recorded twice and laid side by side. Every number on screen is measured on
-the device as it runs.
+Two apps in one bundle, chosen by a file. A chat with a language model that never leaves the
+phone, and a reel that runs vision models and is meant to be recorded.
 
-| Act | Model | What runs |
-|---|---|---|
-| Monocular depth | Depth Anything V2-S | a wipe sweeps the photograph into its depth |
+```bash
+xcodegen generate
+open ETShowreel.xcodeproj
+```
 
-One act, because the comparison only reads at all when the gap is large. On the Neural Engine the
-model costs 43 ms and the screen manages 20 fps; on XNNPACK it costs 650 ms and the screen manages
-1.5. Everything else in the frame — decoding, compositing — comes to under 6 ms on both sides, so
-what is left between the two halves is the model.
+Everything is read from the app's Documents directory, so models go over Finder file sharing or
+`devicectl`. `Documents/reel.txt` saying `llm` gives the chat; anything else gives the reel.
 
-`Chat.swift`, `Listen.swift`, `Matte`, `Detect` and `Segment` are still here and still build. They
-left the reel for two different reasons. Segmentation was wrong for the footage: a Cityscapes model
-wants a windscreen, and handed a phone held upright on a pavement it calls the paving road and
-breaks a pedestrian into confetti. Matting and detection were right but too close — the app's own
-fixed cost per frame is nothing next to XNNPACK's 157 ms and everything next to Core ML's 9 ms, so
-an eighteen-fold gap in the model arrives on screen as four, and over a gentle pan four frames a
-second and twenty look the same.
+## The chat
+
+`ChatScreen.swift` and `ChatModel.swift`. A conversation with LFM2.5, streaming, with the
+measured rate in the header and the history carried between turns.
+
+Measured on an iPhone 17 Pro, LFM2.5-1.2B, ExecuTorch XNNPACK 8da4w: **48-56 tok/s**.
+
+Put a `.pte` and a tokenizer in Documents:
+
+| file | what |
+|---|---|
+| `*_xnnpack*.pte` or `*_coreml*.pte` | the model — the header names whichever it opens |
+| `lfm_tokenizer.json` | its tokenizer |
+| `engine.txt` | `cpu` for XNNPACK, anything else for Core ML |
+
+Builds are on the shelf: [LFM2.5-1.2B](https://huggingface.co/mlboydaisuke/LFM2.5-1.2B-Instruct-ExecuTorch),
+[LFM2.5-350M](https://huggingface.co/mlboydaisuke/LFM2.5-350M-ExecuTorch).
+
+### Three things that will stop you
+
+**The tokenizer's decoder may be a `Sequence`.** LFM2.5's is, wrapping a single `ByteLevel`, and
+the iOS tokenizer does not walk it — generation comes back empty on *both* backends, which reads
+as a broken model rather than a broken tokenizer. Flatten it to the one decoder inside. While
+there, drop the `\s+(?!\S)|` alternative from the pretokenizer pattern: RE2 has no lookahead, and
+the trailing `\s+` catches the same text ([#21805](https://github.com/pytorch/executorch/issues/21805)).
+
+**The runner does not prepend the beginning-of-text token.** The model carries `get_bos_id` in its
+metadata, but that is the runner's own bookkeeping. Without `<|startoftext|>` in the prompt,
+LFM2.5 answers `[].` and stops after three tokens.
+
+**The KV cache outlives a `generate` call.** Send a prompt shorter than the one before it and the
+model reads the tail of the old conversation: a long turn in Japanese followed by a short question
+in English comes back in Japanese. Prompts grow while a history does, so this only appears once
+old exchanges start being trimmed. `ChatModel` reopens the model when the prompt shrinks.
+
+## The reel
+
+`ReelView` and `Engine.swift`. Vision models over a fixed clip, one at a time, with the measured
+milliseconds and the frames-per-act on screen. `Documents/engine.txt` picks the backend, so the
+same install records a Core ML take and an XNNPACK take for cutting side by side.
 
 ## Why iOS
 
