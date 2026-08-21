@@ -2,8 +2,25 @@ import SwiftUI
 
 @main
 struct ETShowreelApp: App {
+  /// Which screen the app is. `Documents/reel.txt` naming `llm` or `chat` gives the chat; anything
+  /// else gives the vision reel. They are different programs sharing a bundle: the reel plays
+  /// itself and is meant to be recorded, the chat waits for someone to type.
+  private var wantsChat: Bool {
+    let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("reel.txt")
+    let named = (try? String(contentsOf: path, encoding: .utf8))?
+      .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return named == "llm" || named == "chat"
+  }
+
   var body: some Scene {
-    WindowGroup { ReelView() }
+    WindowGroup {
+      if wantsChat {
+        ChatScreen()
+      } else {
+        ReelView()
+      }
+    }
   }
 }
 

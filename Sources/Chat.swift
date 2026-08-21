@@ -25,6 +25,11 @@ final class Chat: TextAct {
   /// that is done, so it waits rather than reporting the model missing.
   private let ready = DispatchSemaphore(value: 0)
   private var missing = false
+  private var opened = false
+  /// Held after the answer is finished so it can be read. A single-act reel otherwise restarts
+  /// the moment generation ends, and an answer that appears and vanishes every few seconds reads
+  /// as the app malfunctioning rather than as a model that replied quickly.
+  private static let holdSeconds: Double = 20
   private var startedAt = CFAbsoluteTimeGetCurrent()
   private var produced = 0
 
@@ -36,7 +41,7 @@ final class Chat: TextAct {
     backend = onCPU ? "XNNPACK · CPU" : "Core ML · Neural Engine"
     let model = directory.appendingPathComponent(onCPU ? "lfm_xnnpack.pte" : "lfm_coreml.pte")
     let tokenizer = directory.appendingPathComponent("lfm_tokenizer.json")
-    defer { ready.signal() }
+    defer { opened = true; ready.signal() }
     let files = FileManager.default
     guard files.fileExists(atPath: model.path), files.fileExists(atPath: tokenizer.path) else {
       missing = true
@@ -54,10 +59,15 @@ final class Chat: TextAct {
   func run(sink: TextSink) {
     // The question goes up first, so the screen reads as a prompt waiting for an answer.
     sink.body(Self.prompt)
-    sink.stats("", backend.hasPrefix("Core ML") ? "compiling for the Neural Engine…" : "opening…")
+    if !opened {
+      sink.stats("", backend.hasPrefix("Core ML") ? "compiling for the Neural Engine…" : "opening…")
+    }
     // Waiting on a semaphore rather than polling a flag: the model is opened once, on another
-    // thread, and this act cannot start without it.
+    // thread, and this act cannot start without it. Signalled straight back so the reel can come
+    // round to this act again — a semaphore raised once admits one waiter, and the second lap
+    // would otherwise sit here until the deadline with "compiling" on screen.
     _ = ready.wait(timeout: .now() + 600)
+    ready.signal()
     guard let runner, !missing else {
       sink.body("push lfm_coreml.pte, lfm_xnnpack.pte and lfm_tokenizer.json")
       sink.stats("", "unavailable")
@@ -71,12 +81,28 @@ final class Chat: TextAct {
     var reply = ""
     let config = Config {
       $0.maximumNewTokens = 64
-      $0.temperature = 0.7
+      // Greedy. A 350M model at temperature can sample a special token early and stop, which
+      // on screen is six tokens of punctuation and an answer that never arrives — and off
+      // screen is indistinguishable from a broken build. It is also what makes a recorded demo
+      // reproducible.
+      $0.temperature = 0
       $0.isEchoEnabled = false
     }
-    // LFM2.5's own chat template. Feeding a bare prompt instead produces continuation rather than
-    // an answer, which reads as the model misbehaving when it is the caller's mistake.
-    let turn = "<|im_start|>user\n\(Self.prompt)<|im_end|>\n<|im_start|>assistant\n"
+    // LFM2.5's own chat template, and the beginning-of-text marker it expects in front.
+    //
+    // The runner does not prepend one — the model carries `get_bos_id` in its metadata, but that
+    // is for the runner's own bookkeeping, not something it adds to a prompt you supply. Without
+    // it this model answers "[]." and stops after three tokens, which reads as a broken build and
+    // is a missing token.
+    // Whether the runner prepends the beginning-of-text marker itself differs between the host
+    // and the device build, and a doubled one produces six tokens of punctuation rather than an
+    // answer. `bos.txt` next to the models decides, so both can be tried without a reinstall.
+    let wantsBOS = (try? String(contentsOf: FileManager.default.urls(for: .documentDirectory,
+                                                                    in: .userDomainMask)[0]
+      .appendingPathComponent("bos.txt"), encoding: .utf8))?
+      .trimmingCharacters(in: .whitespacesAndNewlines) == "yes"
+    let start = wantsBOS ? "<|startoftext|>" : ""
+    let turn = "\(start)<|im_start|>user\n\(Self.prompt)<|im_end|>\n<|im_start|>assistant\n"
     do {
       try runner.generate(turn, config) { [weak self] token in
         guard let self else { return }
@@ -93,12 +119,21 @@ final class Chat: TextAct {
       reelLog("generation failed: %@", String(describing: error))
     }
     sink.stats(rate(), "\(produced) tokens")
+    // Written down as well as shown, so a run can be read back without filming the screen and
+    // the number in a post can be traced to a line in a log.
+    reelLog("%@ | %@ | %d pieces in %.1f s = %@ | %@",
+            title, backend, produced, CFAbsoluteTimeGetCurrent() - startedAt, rate(),
+            reply.trimmingCharacters(in: .whitespacesAndNewlines))
+    Thread.sleep(forTimeInterval: Self.holdSeconds)
     sink.done()
   }
 
   func cancel() {
     runner?.stop()
   }
+
+  /// Whether the model is open. The reel asks before showing a waiting message.
+  var isOpen: Bool { opened }
 
   private func rate() -> String {
     let elapsed = CFAbsoluteTimeGetCurrent() - startedAt
