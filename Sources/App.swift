@@ -13,9 +13,20 @@ struct ETShowreelApp: App {
     return named == "llm" || named == "chat"
   }
 
+  /// `reel.txt` naming `vlm` or `look` gives the picture-describing screen.
+  private var wantsLook: Bool {
+    let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("reel.txt")
+    let named = (try? String(contentsOf: path, encoding: .utf8))?
+      .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return named == "vlm" || named == "look"
+  }
+
   var body: some Scene {
     WindowGroup {
-      if wantsChat {
+      if wantsLook {
+        LookScreen()
+      } else if wantsChat {
         ChatScreen()
       } else {
         ReelView()

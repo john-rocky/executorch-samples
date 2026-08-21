@@ -1,7 +1,8 @@
 # ExecuTorch on iPhone
 
-Two apps in one bundle, chosen by a file. A chat with a language model that never leaves the
-phone, and a reel that runs vision models and is meant to be recorded.
+Three apps in one bundle, chosen by a file. A chat with a language model that never leaves the
+phone, a picture reader you can ask questions, and a reel that runs vision models and is meant
+to be recorded.
 
 ```bash
 xcodegen generate
@@ -9,7 +10,8 @@ open ETShowreel.xcodeproj
 ```
 
 Everything is read from the app's Documents directory, so models go over Finder file sharing or
-`devicectl`. `Documents/reel.txt` saying `llm` gives the chat; anything else gives the reel.
+`devicectl`. `Documents/reel.txt` saying `llm` gives the chat, `vlm` the picture reader; anything else gives
+the reel.
 
 ## The chat
 
@@ -45,6 +47,43 @@ LFM2.5 answers `[].` and stops after three tokens.
 model reads the tail of the old conversation: a long turn in Japanese followed by a short question
 in English comes back in Japanese. Prompts grow while a history does, so this only appears once
 old exchanges start being trimmed. `ChatModel` reopens the model when the prompt shrinks.
+
+## The picture reader
+
+`LookScreen.swift`, `LookModel.swift`, `VLTokenizer.swift`. Pick a photograph, type a question,
+and read the answer. Nothing leaves the phone.
+
+Measured on an iPhone 17 Pro, LFM2.5-VL-450M, ExecuTorch XNNPACK 8da4w: opens in **0.3 s**,
+answers at **37 tok/s** (96 tokens in 2.6 s).
+
+| file | what |
+|---|---|
+| `*_vl_*.pte` | the model — put both sizes in and the header becomes a menu |
+| `vl_tokenizer.json` | the split pattern, merge ranks, vocabulary and byte table |
+
+Builds are on the shelf:
+[LFM2.5-VL-450M](https://huggingface.co/mlboydaisuke/LFM2.5-VL-450M-ExecuTorch),
+[LFM2.5-VL-1.6B](https://huggingface.co/mlboydaisuke/LFM2.5-VL-1.6B-ExecuTorch). The tokenizer
+bundle comes from `convert/vl_tokens.py` in
+[executorch-models](https://github.com/john-rocky/executorch-models).
+
+### Three things that will stop you
+
+**`MultimodalRunner` will not drive this.** It hands `vision_encoder` an NCHW image; this encoder
+takes the patch sequence. Cutting the picture up inside the graph would have bridged the two, but
+the `unfold` chain does not survive lowering — exported, it disagrees with itself at corr 0.36 and
+the model describes every photograph as a pixelated abstract pattern. So the app calls the three
+methods itself.
+
+**The patches are channels-last within a patch.** The row is (row, column, channel), not the
+channel-major order a reader would assume. Getting it backwards is wrong by 1.98 in the worst
+element against the reference processor, and the model then reports seeing noise rather than a
+street.
+
+**There is no tokenizer in the Swift package.** `TextRunner` and `MultimodalRunner` own theirs
+privately, so a typed question has to be encoded by the app. `VLTokenizer` is a byte-level BPE
+that reads the pattern, ranks and vocabulary out of `vl_tokenizer.json`; it agrees with the
+Python tokenizer id for id, Japanese included.
 
 ## The reel
 
