@@ -30,6 +30,7 @@ final class LookModel: ObservableObject {
   private var module: Module?
   private var tokenizer: VLTokenizer?
   private var files: [URL] = []
+  private var vocabularies: [URL] = []
   private let queue = DispatchQueue(label: "look.model", qos: .userInitiated)
   private let documents = FileManager.default.urls(for: .documentDirectory,
                                                    in: .userDomainMask)[0]
@@ -39,18 +40,18 @@ final class LookModel: ObservableObject {
     guard files.isEmpty else { return }
     let all = (try? FileManager.default.contentsOfDirectory(
       at: documents, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+    // A model is anything with a tokenizer bundle beside it: `<name>.pte` next to
+    // `<name>_tokenizer.json`. The two families need different bundles, so they are matched
+    // by name rather than there being one of them.
+    vocabularies = all.filter { $0.lastPathComponent.hasSuffix("_tokenizer.json") }
     files = all
-      .filter { $0.pathExtension == "pte" && $0.lastPathComponent.contains("_vl_") }
+      .filter { $0.pathExtension == "pte" && vocabulary(for: $0) != nil }
       .sorted { size(of: $0) < size(of: $1) }
     choices = files.map(Self.shortName)
-    guard let first = files.first,
-          let vocabulary = all.first(where: { $0.lastPathComponent.contains("vl_tokenizer") })
-    else {
-      status = "Put a *_vl_*.pte and vl_tokenizer.json in Documents."
+    guard let first = files.first else {
+      status = "Put a .pte and its matching _tokenizer.json in Documents."
       return
     }
-    tokenizer = VLTokenizer(path: vocabulary.path)
-    question = tokenizer?.question ?? question
     open(first)
   }
 
@@ -68,9 +69,16 @@ final class LookModel: ObservableObject {
 
   private func open(_ file: URL) {
     guard !isBusy else { return }
+    guard let vocabulary = vocabulary(for: file),
+          let words = VLTokenizer(path: vocabulary.path) else {
+      status = "No tokenizer bundle beside \(file.lastPathComponent)."
+      return
+    }
     isBusy = true
     status = "opening the model…"
     model = Self.shortName(file)
+    tokenizer = words
+    question = words.question
     let started = CFAbsoluteTimeGetCurrent()
 
     queue.async { [weak self] in
@@ -99,6 +107,16 @@ final class LookModel: ObservableObject {
     }
   }
 
+  /// The bundle whose name prefixes this model's, so two families can sit side by side.
+  private func vocabulary(for file: URL) -> URL? {
+    let stem = file.deletingPathExtension().lastPathComponent
+    return vocabularies.first { candidate in
+      let name = candidate.lastPathComponent.replacingOccurrences(of: "_tokenizer.json",
+                                                                  with: "")
+      return stem.hasPrefix(name)
+    }
+  }
+
   private func size(of file: URL) -> Int {
     (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
   }
@@ -124,19 +142,30 @@ final class LookModel: ObservableObject {
     queue.async { [weak self] in
       guard let self else { return }
       do {
-        let patches = try Self.patches(from: image)
-        var ones = [Int64](repeating: 1, count: Self.tiles)
-        let mask = ones.withUnsafeBytes {
-          Tensor<Int64>(bytes: $0.baseAddress!, shape: [1, Self.tiles])
+        // Either the picture or the patch sequence, depending on where the family's tower
+        // starts: SmolVLM's begins with a convolution and takes NCHW, LFM2.5-VL's begins
+        // with a linear layer over patches.
+        let seen: [Value]
+        if tokenizer.takesPicture {
+          seen = try module.execute("vision_encoder", [try Self.pixels(from: image)])
+        } else {
+          var ones = [Int64](repeating: 1, count: Self.tiles)
+          let mask = ones.withUnsafeBytes {
+            Tensor<Int64>(bytes: $0.baseAddress!, shape: [1, Self.tiles])
+          }
+          seen = try module.execute("vision_encoder",
+                                    [try Self.patches(from: image), mask])
         }
-        let rows: [Value] = try module.execute("vision_encoder", [patches, mask])
 
-        // Prompt, picture, question: the image rows sit inside the prompt, which is why the
-        // decoder takes embeddings rather than ids.
+        // Prompt, picture, prompt, question, prompt. The image rows sit inside the words,
+        // which is why the decoder takes embeddings rather than ids — and the piece between
+        // the rows and the question is not optional: LFM2.5-VL closes the picture with an
+        // `<|image_end|>` there.
         let sequence = try Self.join([
           try Self.embed(tokenizer.before, module),
-          rows[0].tensor()!,
-          try Self.embed(tokenizer.encode(asked) + tokenizer.after, module),
+          seen[0].tensor()!,
+          try Self.embed(tokenizer.between + tokenizer.encode(asked) + tokenizer.after,
+                         module),
         ])
 
         // All of it in one call, and one row per step after that. The decoder keeps its own
@@ -180,12 +209,23 @@ final class LookModel: ObservableObject {
 
   // MARK: - Turning a photograph into what the encoder takes
 
-  /// Centre-cropped to a square, resized, scaled to [-1, 1], cut into patches.
-  ///
-  /// Channels last *within* a patch — the row is (row, column, channel). The channel-major
-  /// order a reader would assume is wrong by 1.98 in the worst element against the reference
-  /// processor, and the model then reports seeing a pixelated pattern rather than a street.
-  private static func patches(from image: UIImage) throws -> Tensor<Float> {
+  /// The picture as NCHW, scaled to [-1, 1]. Both families normalise the same way.
+  private static func pixels(from image: UIImage) throws -> Tensor<Float> {
+    let bytes = try drawn(image)
+    var values = [Float](repeating: 0, count: 3 * side * side)
+    for channel in 0..<3 {
+      for pixel in 0..<(side * side) {
+        values[channel * side * side + pixel] =
+          Float(bytes[pixel * 4 + channel]) / 255.0 * 2 - 1
+      }
+    }
+    return values.withUnsafeBytes {
+      Tensor<Float>(bytes: $0.baseAddress!, shape: [1, 3, side, side])
+    }
+  }
+
+  /// The square, drawn once into RGBA bytes.
+  private static func drawn(_ image: UIImage) throws -> [UInt8] {
     guard let square = image.squareCropped(to: side), let cg = square.cgImage else {
       throw NSError(domain: "look", code: 1)
     }
@@ -196,7 +236,16 @@ final class LookModel: ObservableObject {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
     else { throw NSError(domain: "look", code: 2) }
     context.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+    return bytes
+  }
 
+  /// Centre-cropped to a square, resized, scaled to [-1, 1], cut into patches.
+  ///
+  /// Channels last *within* a patch — the row is (row, column, channel). The channel-major
+  /// order a reader would assume is wrong by 1.98 in the worst element against the reference
+  /// processor, and the model then reports seeing a pixelated pattern rather than a street.
+  private static func patches(from image: UIImage) throws -> Tensor<Float> {
+    let bytes = try drawn(image)
     let grid = side / patch
     var values = [Float](repeating: 0, count: tiles * patch * patch * 3)
     var at = 0

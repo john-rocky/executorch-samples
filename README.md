@@ -58,13 +58,20 @@ answers at **37 tok/s** (96 tokens in 2.6 s).
 
 | file | what |
 |---|---|
-| `*_vl_*.pte` | the model — put both sizes in and the header becomes a menu |
-| `vl_tokenizer.json` | the split pattern, merge ranks, vocabulary and byte table |
+| `<name>.pte` | the model — put several in and the header becomes a menu |
+| `<name>_tokenizer.json` | matched to it by name: the split pattern, merge ranks, vocabulary, byte table, and the prompt in four pieces |
+
+Two families work, and they differ in both halves. SmolVLM's tower begins with a convolution
+and takes the picture; LFM2.5-VL's takes the patch sequence. And the prompt is four pieces,
+not three: LFM2.5-VL closes the image with an `<|image_end|>` between the rows and the
+question, so a bundle that only knows "before" and "after" reorders it.
 
 Builds are on the shelf:
 [LFM2.5-VL-450M](https://huggingface.co/mlboydaisuke/LFM2.5-VL-450M-ExecuTorch),
-[LFM2.5-VL-1.6B](https://huggingface.co/mlboydaisuke/LFM2.5-VL-1.6B-ExecuTorch). The tokenizer
-bundle comes from `convert/vl_tokens.py` in
+[LFM2.5-VL-1.6B](https://huggingface.co/mlboydaisuke/LFM2.5-VL-1.6B-ExecuTorch),
+[SmolVLM2-256M](https://huggingface.co/mlboydaisuke/SmolVLM2-256M-ExecuTorch),
+[SmolVLM2-500M](https://huggingface.co/mlboydaisuke/SmolVLM2-500M-ExecuTorch) — the SmolVLM
+pair being Apache-2.0. The tokenizer bundle comes from `convert/vl_tokens.py` in
 [executorch-models](https://github.com/john-rocky/executorch-models).
 
 ### Three things that will stop you
@@ -82,8 +89,11 @@ street.
 
 **There is no tokenizer in the Swift package.** `TextRunner` and `MultimodalRunner` own theirs
 privately, so a typed question has to be encoded by the app. `VLTokenizer` is a byte-level BPE
-that reads the pattern, ranks and vocabulary out of `vl_tokenizer.json`; it agrees with the
-Python tokenizer id for id, Japanese included.
+that reads the pattern, ranks and vocabulary out of the bundle; it agrees with the Python
+tokenizer id for id on both families, Japanese and digit runs included. The two do not
+pre-tokenize the same way — LFM2.5-VL names a Split regex, SmolVLM leaves it to
+`ByteLevel(use_regex)` and puts a `Digits` splitter in front — so the bundle carries the
+pattern and a flag rather than the app assuming one.
 
 ## The reel
 
