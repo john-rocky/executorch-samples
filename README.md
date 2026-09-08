@@ -72,7 +72,7 @@ Builds are on the shelf:
 [SmolVLM2-256M](https://huggingface.co/mlboydaisuke/SmolVLM2-256M-ExecuTorch),
 [SmolVLM2-500M](https://huggingface.co/mlboydaisuke/SmolVLM2-500M-ExecuTorch) — the SmolVLM
 pair being Apache-2.0. The tokenizer bundle comes from `convert/vl_tokens.py` in
-[executorch-models](https://github.com/john-rocky/executorch-models).
+[executorch-models](executorch-models/).
 
 ### Three things that will stop you
 
@@ -269,7 +269,25 @@ RGB, so `Detect` swaps the outer planes itself. Feeding it the usual 0-1 input
 does not fail — it just stops detecting almost anything, which is a slow way to
 find a one-line bug.
 
+## Also here: the Android demos, the post-processing library, and the model zoo scripts
+
+Moved in from their own repositories on 2026-09-08. The originals are archived and point here;
+their git history stays there.
+
+| folder | what | was |
+|---|---|---|
+| [`etllm-demo/`](etllm-demo/) | Android chat app over an ExecuTorch LLM: chat template, thinking budget, and the data-path trap | john-rocky/etllm-demo |
+| [`etsam-demo/`](etsam-demo/) | Tap-to-segment on Android: MobileSAM, SAM 2.1 or EdgeTAM through ExecuTorch, encoder once and decoder per tap | john-rocky/etsam-demo |
+| [`etvision-demo/`](etvision-demo/) | Android demo: ExecuTorch vision models end to end, preprocessing to drawn result | john-rocky/etvision-demo |
+| [`etagent-demo/`](etagent-demo/) | On-device agent: a small LLM picks an ExecuTorch vision model, reads the result, and answers | john-rocky/etagent-demo |
+| [`executorch-vision/`](executorch-vision/) | Post-processing for ExecuTorch vision models: coordinate mapping, detection decode, segmentation, depth, embeddings. Plain Kotlin, JVM-testable | john-rocky/executorch-vision |
+| [`executorch-models/`](executorch-models/) | The converted `.pte` model zoo: one conversion harness, one script per model, and the verification cards | john-rocky/executorch-models |
+
+Each folder is a standalone project: open the Android ones in Android Studio, run `executorch-models`
+with Python.
+
 ## Licence
 
-BSD-3-Clause, matching ExecuTorch. The models carry their own licences — see the
+BSD-3-Clause, matching ExecuTorch. `executorch-vision/` carries its own BSD-3-Clause file and
+`executorch-models/` its own Apache-2.0 file. The models carry their own licences — see the
 cards on the shelf.
