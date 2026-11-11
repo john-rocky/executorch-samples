@@ -6,7 +6,7 @@ On an iPhone 17 Pro, LFM2.5-1.2B generates 48-56 tokens per second in the chat, 
 
 ## Try it on an iPhone
 
-You need Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen). The app targets iOS 17, and Xcode fetches ExecuTorch as a Swift package.
+You need Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen). The app targets iOS 17, and Xcode fetches ExecuTorch 1.4.0 as a Swift package.
 
 ```bash
 git clone https://github.com/john-rocky/executorch-samples
@@ -33,7 +33,7 @@ For the chat, also add these three files:
 
 The models are on Hugging Face: [LFM2.5-1.2B](https://huggingface.co/mlboydaisuke/LFM2.5-1.2B-Instruct-ExecuTorch) and [LFM2.5-350M](https://huggingface.co/mlboydaisuke/LFM2.5-350M-ExecuTorch).
 
-For questions about a photo, add `<name>.pte` and a matching `<name>_tokenizer.json`. If you add several models, you can switch between them from a menu at the top. The models are [LFM2.5-VL-450M](https://huggingface.co/mlboydaisuke/LFM2.5-VL-450M-ExecuTorch), [LFM2.5-VL-1.6B](https://huggingface.co/mlboydaisuke/LFM2.5-VL-1.6B-ExecuTorch), [SmolVLM2-256M](https://huggingface.co/mlboydaisuke/SmolVLM2-256M-ExecuTorch) and [SmolVLM2-500M](https://huggingface.co/mlboydaisuke/SmolVLM2-500M-ExecuTorch). The tokenizer file has a format of its own. [The photo page](docs/picture-reader.md) says what it holds, and `init?(path:)` in [`Sources/VLTokenizer.swift`](Sources/VLTokenizer.swift) shows its keys. I haven't published the script that writes it, so this mode needs a file you build yourself.
+For questions about a photo, add `<name>.pte` and a matching `<name>_tokenizer.json`. If you add several models, you can switch between them from a menu at the top. If the chat's `lfm_tokenizer.json` is in Documents, remove it: it also matches every `.pte` whose name starts with `lfm`. The models are [LFM2.5-VL-450M](https://huggingface.co/mlboydaisuke/LFM2.5-VL-450M-ExecuTorch), [LFM2.5-VL-1.6B](https://huggingface.co/mlboydaisuke/LFM2.5-VL-1.6B-ExecuTorch), [SmolVLM2-256M](https://huggingface.co/mlboydaisuke/SmolVLM2-256M-ExecuTorch) and [SmolVLM2-500M](https://huggingface.co/mlboydaisuke/SmolVLM2-500M-ExecuTorch). The tokenizer file has a format of its own. [The photo page](docs/picture-reader.md) says what it holds, and `init?(path:)` in [`Sources/VLTokenizer.swift`](Sources/VLTokenizer.swift) shows its keys. I haven't published the script that writes it, so this mode needs a file you build yourself.
 
 The vision demo runs depth, matting and detection models, one at a time, and shows the milliseconds and the frame count. List the ones you want in `reel.txt`, for example `depth matte detect`. With no list it runs depth only. `engine.txt` picks the backend, so you can compare Core ML and XNNPACK on the same clip. [The vision demo page](docs/reel.md) has the model files and the recording steps.
 

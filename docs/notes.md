@@ -17,7 +17,7 @@ inference costs single-digit milliseconds, so an unpaced loop re-renders the sam
 **There is no ASR runner on the Apple side.** `extension/asr` ships a C++ runner
 and an Android `AsrModule`, and nothing for iOS. `Listen.swift` therefore drives
 Whisper directly: encoder once, then the decoder per token over a 128-token
-window, with a byte-level BPE detokenizer. It is about a hundred lines, which is
+window, with a byte-level BPE detokenizer. Nothing in the app calls it now. It is 190 lines, which is
 roughly the size of the binding that ought to exist.
 
 **Whisper decodes from a prompt, not from a start token.** The four tokens

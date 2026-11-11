@@ -3,7 +3,7 @@
 `LookScreen.swift`, `LookModel.swift`, `VLTokenizer.swift`. Pick a photograph, type a question,
 and read the answer. Nothing leaves the phone.
 
-Measured on an iPhone 17 Pro, LFM2.5-VL-450M, ExecuTorch XNNPACK 8da4w: opens in **0.3 s**,
+Measured on an iPhone 17 Pro, an earlier 566 MB build of LFM2.5-VL-450M (now 369 MB, not re-measured), ExecuTorch XNNPACK 8da4w: opens in **0.3 s**,
 answers at **37 tok/s** (96 tokens in 2.6 s).
 
 | file | what |

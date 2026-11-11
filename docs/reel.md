@@ -137,13 +137,12 @@ So the reel shows the measured frame-to-frame rate rather than the one the infer
 The implied number is not wrong so much as about a different thing, and putting it next to footage
 anybody can watch is a claim that loses.
 
-Note where the delegate leaves you: depth is now inference-bound and honest at 17 fps, while MODNet
+Note where the delegate leaves you: depth was inference-bound at 17 fps here (20 fps after its drawing moved to layers), while MODNet
 at 7 ms is bound by a full-resolution masked composite in the app. Making the model sixteen times
 faster moved the bottleneck out of the model.
 
-That app-side floor is also why the reel counts frames. Both engines pay the same ~50 ms of
-decoding and compositing per frame, which is nothing next to XNNPACK's 950 ms and everything next
-to Core ML's 9 ms, so the gap on screen is far smaller than the gap in the model, and
+That app-side floor is also why the reel counts frames. Both engines pay the same cost of
+decoding and compositing per frame, so the gap on screen is smaller than the gap in the model, and
 over a gentle pan four frames a second and twenty look alike. The count rising against a fixed
 scale — nine seconds at the loop's 30 fps ceiling — puts the difference somewhere the footage
 cannot soften it.

@@ -11,7 +11,7 @@ Put a `.pte` and a tokenizer in Documents:
 |---|---|
 | `*_xnnpack*.pte` or `*_coreml*.pte` | the model — the header names whichever it opens |
 | `lfm_tokenizer.json` | its tokenizer |
-| `engine.txt` | `cpu` for XNNPACK, anything else for Core ML |
+| `engine.txt` | `cpu` or `xnnpack` for XNNPACK, anything else for Core ML |
 
 Builds are on Hugging Face: [LFM2.5-1.2B](https://huggingface.co/mlboydaisuke/LFM2.5-1.2B-Instruct-ExecuTorch),
 [LFM2.5-350M](https://huggingface.co/mlboydaisuke/LFM2.5-350M-ExecuTorch).
