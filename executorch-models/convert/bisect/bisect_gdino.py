@@ -3,14 +3,14 @@
 Runs the same real image through three things — the original module, the exported program
 executed eagerly, and the lowered .pte — and compares each against the original.
 """
-import numpy, torch
+import os, numpy, torch
 from PIL import Image
 from transformers import AutoProcessor, GroundingDinoForObjectDetection
 import transformers.models.grounding_dino.modeling_grounding_dino as gdino
 
 CKPT, SIDE, TEXT_LEN = "IDEA-Research/grounding-dino-tiny", 640, 32
 PROMPT = "a person. a car. a bicycle. a dog."
-IMAGE = "/Users/majimadaisuke/code/etvision-demo/app/src/main/assets/street.jpg"
+IMAGE = os.path.expanduser("~/code/etvision-demo/app/src/main/assets/street.jpg")
 
 processor = AutoProcessor.from_pretrained(CKPT)
 model = GroundingDinoForObjectDetection.from_pretrained(CKPT).eval()

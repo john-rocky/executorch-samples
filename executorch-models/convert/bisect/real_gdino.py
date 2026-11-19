@@ -1,5 +1,5 @@
 """Real-image parity for the exported Grounding DINO, and a look at what it actually detects."""
-import torch
+import os, tempfile, torch
 from PIL import Image
 from transformers import AutoProcessor, GroundingDinoForObjectDetection
 import transformers.models.grounding_dino.modeling_grounding_dino as gdino
@@ -7,8 +7,8 @@ from executorch.runtime import Runtime
 
 CKPT, SIDE, TEXT_LEN = "IDEA-Research/grounding-dino-tiny", 640, 32
 PROMPT = "a person. a car. a bicycle. a dog."
-SP = "/private/tmp/claude-501/-Users-majimadaisuke-code-executorch-convert/13797437-6012-4cee-b4bb-660d4be52578/scratchpad"
-IMAGE = "/Users/majimadaisuke/code/etvision-demo/app/src/main/assets/street.jpg"
+SP = os.environ.get("SCRATCH") or os.path.join(tempfile.gettempdir(), "gdino_scratch")
+IMAGE = os.path.expanduser("~/code/etvision-demo/app/src/main/assets/street.jpg")
 
 processor = AutoProcessor.from_pretrained(CKPT)
 model = GroundingDinoForObjectDetection.from_pretrained(CKPT).eval()

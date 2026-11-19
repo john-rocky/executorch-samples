@@ -1,12 +1,12 @@
 """Parity for the exported Grounding DINO: same inputs through eager and through the .pte."""
-import torch
+import os, tempfile, torch
 from transformers import AutoProcessor, GroundingDinoForObjectDetection
 import transformers.models.grounding_dino.modeling_grounding_dino as gdino
 from executorch.runtime import Runtime
 
 CKPT, SIDE, TEXT_LEN = "IDEA-Research/grounding-dino-tiny", 640, 32
 PROMPT = "a person. a car. a bicycle. a dog."
-SP = "/private/tmp/claude-501/-Users-majimadaisuke-code-executorch-convert/13797437-6012-4cee-b4bb-660d4be52578/scratchpad"
+SP = os.environ.get("SCRATCH") or os.path.join(tempfile.gettempdir(), "gdino_scratch")
 
 processor = AutoProcessor.from_pretrained(CKPT)
 model = GroundingDinoForObjectDetection.from_pretrained(CKPT).eval()
