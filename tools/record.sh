@@ -10,7 +10,7 @@
 # nothing.
 set -euo pipefail
 
-DEVICE="${1:-A6F3E849-1947-5202-9AD1-9C881CA58EEF}"
+DEVICE="${1:?give your device id (xcrun devicectl list devices)}"
 BUNDLE=com.daisukemajima.etshowreel
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${OUT:-$HOME/Desktop/etshowreel-ios}"

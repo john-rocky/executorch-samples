@@ -10,7 +10,7 @@
 # pytorch/executorch#21979; it needs no patched runtime, only an export that has the fix.
 set -uo pipefail
 
-D="${DEVICE:-A6F3E849-1947-5202-9AD1-9C881CA58EEF}"
+D="${DEVICE:?set DEVICE to your device id (xcrun devicectl list devices)}"
 B=com.daisukemajima.etshowreel
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STAGE="${STAGE:-$HOME/Downloads/etllm}"

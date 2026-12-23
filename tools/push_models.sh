@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ENGINE="${1:?coreml or cpu}"
-DEVICE="${2:-A6F3E849-1947-5202-9AD1-9C881CA58EEF}"
+DEVICE="${2:?give your device id (xcrun devicectl list devices)}"
 BUNDLE=com.daisukemajima.etshowreel
 PTE="${PTE:-$HOME/code/executorch-convert/pte}"
 
