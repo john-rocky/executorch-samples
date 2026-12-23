@@ -55,7 +55,7 @@ tools/push_models.sh coreml    # eight .pte files and the switch
 tools/push_models.sh cpu       # same files, other switch
 ```
 
-`tools/push_models.sh` and `tools/record.sh` default to my device and bundle identifier. Pass your device's UDID as the
+`tools/push_models.sh` and `tools/record.sh` have a default device and bundle identifier. Pass your device's UDID as the
 last argument, set `PTE` to the folder that holds the `.pte` files, and change `BUNDLE` at the top of each script.
 `push_models.sh` also expects both [PIDNet-S](https://huggingface.co/mlboydaisuke/PIDNet-S-Cityscapes-ExecuTorch) files, which the reel doesn't play.
 It exits if any of the eight is missing, so download them too or remove `pidnet_s_cityscapes` from `MODELS` in the script.
@@ -93,7 +93,7 @@ anything. Double-tap also stops it.
 
 ```bash
 tools/record.sh            # launch, record, pull the file and the act boundaries
-tools/assemble.sh ~/Desktop/etshowreel-ios/reel_raw.mp4 <in> <out> reel.mp4
+tools/assemble.sh <work>/reel_raw.mp4 <in> <out> reel.mp4
 ```
 
 `record.sh` waits for the app's own log to say the file is written rather than
