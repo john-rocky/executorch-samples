@@ -75,7 +75,7 @@ measured on a real image.
 | [YOLOX-s](https://huggingface.co/mlboydaisuke/YOLOX-s-ExecuTorch) | object detection | 36 | — | **9.2** (0.9998) | **18.5** | Apache-2.0 |
 | [SSDLite320-MobileNetV3](https://huggingface.co/mlboydaisuke/SSDLite320-MobileNetV3-ExecuTorch) | object detection (raw head) | 14 | — | **3.9** (0.9688) | **7.5** | BSD-3 |
 | [Depth-Anything-V2-Small](https://huggingface.co/mlboydaisuke/Depth-Anything-V2-Small-ExecuTorch) | monocular depth | 99 | **55.5** (1.0000) | — | **50.2** | Apache-2.0 |
-| [MoGe-2 ViT-S](https://huggingface.co/mlboydaisuke/MoGe-2-ViT-S-ExecuTorch) | point map + normals + mask + scale | 141 | 96.6 | **76.4** | **73.2** | MIT |
+| MoGe-2 ViT-S (not public at the moment, see below) | point map + normals + mask + scale | 141 | 96.6 | **76.4** | **73.2** | MIT |
 | [DINOv2 ViT-S/14](https://huggingface.co/mlboydaisuke/DINOv2-ViT-S14-ExecuTorch) | feature extraction | 88 | 44.8 (0.9999) | **24.9** (0.9980) | **44.7** | Apache-2.0 |
 | [CLIP ViT-B/32](https://huggingface.co/mlboydaisuke/CLIP-ViT-B32-ExecuTorch) | zero-shot classification | 352 img + 254 txt | 181 + 127 (1.0000) | **95.9** img (0.9957) | **303.6** | MIT |
 | [MODNet](https://huggingface.co/mlboydaisuke/MODNet-ExecuTorch) | portrait matting | 26 | **24.4** (1.0000) | — | **13.8** | Apache-2.0 |
@@ -93,6 +93,8 @@ measured on a real image.
 | [RTMPose-m Hand](https://huggingface.co/mlboydaisuke/RTMPose-m-Hand-ExecuTorch) | hand pose (21 kpts) | 55.1 | — | — | — | Apache-2.0 |
 | [RTMPose-m Face](https://huggingface.co/mlboydaisuke/RTMPose-m-Face-ExecuTorch) | face landmarks (106 kpts) | 67.9 | — | — | **34.4** | Apache-2.0 |
 | [RTMPose-m Animal](https://huggingface.co/mlboydaisuke/RTMPose-m-Animal-ExecuTorch) | animal pose (17 kpts, AP-10K) | 54.5 | — | — | — | Apache-2.0 |
+
+The Hugging Face page with our converted MoGe-2 file is not public at the moment, because on December 11, 2026 the authors of [MoGe-2](https://huggingface.co/Ruicheng/moge-2-vits-normal) changed the license of their weights to CC BY-NC-SA 4.0 (non-commercial use only).
 
 Every fp32 variant is corr 1.000000. A dash means that precision is not published —
 each model card explains the specific reason.
